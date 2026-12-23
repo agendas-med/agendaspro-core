@@ -29,23 +29,25 @@ router.post("/login", rateLimit({ key: byEmail('login'), windowSec: 900, max: 10
 });
 
 router.post("/google-login", rateLimit({ key: 'google-login', windowSec: 900, max: 20 }), validate.validateRequest(schemas.googleLogin), async (req, res) => {
+    if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) return res.status(503).send("O login com Google não está disponível no momento. Entre com e-mail e senha.");
     try {
-        const { data } = await axios.post("https://oauth2.googleapis.com/token", null, {
-            params: {
-                client_id: process.env.GOOGLE_CLIENT_ID,
-                client_secret: process.env.GOOGLE_CLIENT_SECRET,
-                // Fluxo de código por popup (GIS/vue3-google-login) exige o valor fixo "postmessage".
-                redirect_uri: process.env.GOOGLE_LOGIN_REDIRECT_URI || "postmessage",
-                grant_type: "authorization_code",
-                code: req.body.token
-            },
-            timeout: 10000
-        });
+        // No corpo, nunca na URL: a chave secreta e o código não podem parar em log de proxy.
+        const { data } = await axios.post("https://oauth2.googleapis.com/token", new URLSearchParams({
+            client_id: process.env.GOOGLE_CLIENT_ID,
+            client_secret: process.env.GOOGLE_CLIENT_SECRET,
+            // Fluxo de código por popup (GIS/vue3-google-login) exige o valor fixo "postmessage".
+            redirect_uri: process.env.GOOGLE_LOGIN_REDIRECT_URI || "postmessage",
+            grant_type: "authorization_code",
+            code: req.body.token
+        }), { timeout: 10000 });
 
         const { data: userInfo } = await axios.get("https://www.googleapis.com/oauth2/v2/userinfo", {
             headers: { Authorization: `Bearer ${data.access_token}` },
             timeout: 10000
         });
+
+        // E-mail não confirmado no Google não prova que a pessoa é dona do endereço.
+        if (!userInfo.email || userInfo.verified_email === false) return res.status(400).send("Confirme o e-mail da sua conta Google antes de entrar.");
 
         const results = await functions.executeSql(`SELECT id FROM users WHERE code = ?`, [userInfo.id]);
         let userId = results[0]?.id;
@@ -59,7 +61,8 @@ router.post("/google-login", rateLimit({ key: 'google-login', windowSec: 900, ma
                 );
                 userId = insertedUser.insertId;
             } catch (error) {
-                if (error.code == "ER_DUP_ENTRY") return res.status(409).send("Email do google inválido");
+                // Não vincula sozinho: o cadastro com senha não confirma o e-mail, então a conta pode ser de outra pessoa.
+                if (error.code == "ER_DUP_ENTRY") return res.status(409).send("Já existe uma conta com este e-mail. Entre com e-mail e senha.");
                 throw error;
             }
         }

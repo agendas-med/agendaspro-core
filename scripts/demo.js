@@ -43,6 +43,9 @@ function writeEnv() {
     EMAIL_PREVIEW_DIR: 'logs/emails',
     WHATSAPP_CLOUD_ENABLED: 'false',
     ASAAS_SUBSCRIPTIONS_ENABLED: 'false',
+    // Opcional: com as duas chaves preenchidas, o botão "Entrar com o Google" aparece no painel da demo.
+    GOOGLE_CLIENT_ID: '',
+    GOOGLE_CLIENT_SECRET: '',
   };
   const body = Object.entries(values).map(([key, value]) => `${key}=${value}`).join('\n');
   fs.writeFileSync(envFile, `# Gerado por scripts/demo.js. Só para a demonstração local; apague para gerar outro.\n${body}\n`, { mode: 0o600 });

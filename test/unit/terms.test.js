@@ -71,21 +71,25 @@ test('POST /users/register: sem aceite -> 400 sem gravar; com aceite -> grava da
   }
 });
 
-async function googleLogin(existingRows) {
+async function googleLogin(existingRows, { profile = {}, insertError = null, expected = 200, configured = true, sent = [] } = {}) {
   const originalPost = axios.post;
   const originalGet = axios.get;
-  axios.post = async () => ({ data: { access_token: 'access-token-stub' } });
-  axios.get = async () => ({ data: { id: 'g-123', email: 'ana@example.test', given_name: 'Ana', picture: 'https://example.test/p.png' } });
+  const saved = [process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET];
+  process.env.GOOGLE_CLIENT_ID = configured ? 'client-stub' : '';
+  process.env.GOOGLE_CLIENT_SECRET = configured ? 'secret-stub' : '';
+  axios.post = async (...args) => { sent.push(args); return { data: { access_token: 'access-token-stub' } }; };
+  axios.get = async () => ({ data: { id: 'g-123', email: 'ana@example.test', verified_email: true, given_name: 'Ana', picture: 'https://example.test/p.png', ...profile } });
   const db = stubDb(async (sql) => {
     if (/SELECT id FROM users WHERE code/.test(sql)) return existingRows;
-    if (/INSERT INTO users/.test(sql)) return { insertId: 42 };
+    if (/INSERT INTO users/.test(sql)) { if (insertError) throw insertError; return { insertId: 42 }; }
     if (/SELECT id, email, name FROM users/.test(sql)) return [{ id: 42, email: 'ana@example.test', name: 'Ana' }];
     return [];
   });
   const server = await listen();
   try {
     const response = await post(server, '/users/google-login', { token: 'auth-code-stub' });
-    assert.equal(response.status, 200);
+    assert.equal(response.status, expected);
+    db.calls.text = await response.text();
     return db.calls;
   } finally {
     server.closeAllConnections();
@@ -93,6 +97,7 @@ async function googleLogin(existingRows) {
     db.restore();
     axios.post = originalPost;
     axios.get = originalGet;
+    ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'].forEach((key, i) => { if (saved[i] === undefined) delete process.env[key]; else process.env[key] = saved[i]; });
   }
 }
 
@@ -108,4 +113,28 @@ test('login Google: conta nova grava aceite por texto (data, versão e IP)', asy
 test('login Google: conta existente não recebe novo aceite (sem INSERT)', async () => {
   const calls = await googleLogin([{ id: 5 }]);
   assert.equal(calls.filter(c => /INSERT INTO users/.test(c.sql)).length, 0);
+});
+
+test('login Google: chave secreta e código vão no corpo, nunca na URL', async () => {
+  const sent = [];
+  await googleLogin([{ id: 5 }], { sent });
+  const [url, body, options] = sent[0];
+  assert.equal(url, 'https://oauth2.googleapis.com/token');
+  assert.equal(body.get('client_secret'), 'secret-stub');
+  assert.equal(body.get('code'), 'auth-code-stub');
+  assert.equal(options.params, undefined);
+});
+
+test('login Google: e-mail não confirmado, conta já existente e login desligado têm resposta clara e não criam conta', async () => {
+  const unverified = await googleLogin([], { profile: { verified_email: false }, expected: 400 });
+  assert.equal(unverified.filter(c => /INSERT INTO users/.test(c.sql)).length, 0);
+  assert.match(unverified.text, /Confirme o e-mail/);
+
+  const duplicated = await googleLogin([], { insertError: Object.assign(new Error('dup'), { code: 'ER_DUP_ENTRY' }), expected: 409 });
+  assert.match(duplicated.text, /Já existe uma conta com este e-mail/);
+
+  const sent = [];
+  const off = await googleLogin([], { configured: false, expected: 503, sent });
+  assert.equal(sent.length, 0);
+  assert.match(off.text, /não está disponível/);
 });
