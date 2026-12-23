@@ -61,7 +61,7 @@ O uso da quota é a soma de **membros** e **convites pendentes não vencidos**. 
 ## D4. Agendamento do bot sempre com profissional
 
 - Booking público (`/public/.../appointments`) e o bot F4 já escolhiam um profissional apto e livre. Isso não mudou.
-- O **bot legado do WhatsApp** (`/webhook`, `openaiService`) criava agendamentos com `professional_id = NULL`. Agora usa `autoAssign`:
+- O **bot legado do WhatsApp** (removido em dezembro de 2026) criava agendamentos com `professional_id = NULL`. Agora usa `autoAssign`:
   - Candidatos: profissionais **ativos** que atendem **todos** os serviços do agendamento, em ordem de id.
   - Fica com o primeiro sem conflito no horário.
   - Se todos estão ocupados, a criação falha com o erro de horário ocupado (`slot_taken`, "Nenhum profissional disponível neste horário.").

@@ -2,7 +2,7 @@
 
 Requer Node.js 20+ e Docker. O MariaDB 11.4 fica em `127.0.0.1:3307`, com volume persistente.
 
-1. Copie `.env.example` para `.env` e preencha `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `JWT_SECRET`, `APP_ENCRYPTION_KEY`, `ASAAS_WEBHOOK_TOKEN` e `WHATSAPP_INBOUND_TOKEN` com segredos aleatórios (o arquivo explica cada variável). O token Asaas precisa ter de 32 a 255 caracteres sem espaços. Sem `JWT_SECRET` (ou o legado `JWT_KEY`) a API não sobe.
+1. Copie `.env.example` para `.env` e preencha `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `JWT_SECRET`, `APP_ENCRYPTION_KEY` e `ASAAS_WEBHOOK_TOKEN` com segredos aleatórios (o arquivo explica cada variável). O token Asaas precisa ter de 32 a 255 caracteres sem espaços. Sem `JWT_SECRET` (ou o legado `JWT_KEY`) a API não sobe.
 2. Execute `npm ci` e `docker compose up -d --wait`.
 3. Execute `npm run db:migrate`. Aplica, em ordem, as migrations versionadas de `sql/migrations` (registradas em `schema_migrations`). Em banco vazio, cria a estrutura; em banco existente, acrescenta os campos e preserva os registros. Pode ser repetido. Faça backup antes de atualizar um banco com dados reais: DDL do MariaDB não tem rollback transacional.
 4. Com `APP_ENCRYPTION_KEY` configurada, execute `npm run db:encrypt-secrets` para cifrar chaves Asaas antigas gravadas em texto puro (idempotente; `--dry-run` só conta).
@@ -10,7 +10,7 @@ Requer Node.js 20+ e Docker. O MariaDB 11.4 fica em `127.0.0.1:3307`, com volume
 6. Execute `npm start`. API: `http://localhost:3001`; `GET /health` é leve (sem banco); `GET /health/ready` confirma banco e última migration (503 se não); `GET /health/deep` checa banco e fila e exige `ADMIN_TOKEN`.
 7. No diretório irmão `agendaspro-system`, execute `npm ci` e `npm run dev`. Interface: `http://localhost:8080`. `NUXT_PUBLIC_API_BASE` define a URL da API.
 
-No Windows, depois da configuração inicial, `./scripts/start-local.ps1` sobe o banco, aplica a migração, compila e inicia API/interface em segundo plano. Use `-SkipBuild` para reutilizar uma compilação já validada. Logs ficam em `logs/` e os PIDs iniciados em `.local-processes.json`. As portas 3001 e 8080 precisam estar livres ou já atender este sistema.
+Para só ver o sistema funcionando, use a demonstração isolada, sem `.env` e sem contas externas: `npm run demo:setup` cria o banco próprio (Docker, porta 3310), as migrations e os dados de exemplo; `npm run demo` sobe a API em `http://localhost:3001`. O painel (`http://localhost:8080`) e o site (`http://localhost:5174`) sobem com `npm run demo` em `agendaspro-system` e `agendaspro-site`. Os acessos ficam em `.local-access.md`, ignorado pelo Git.
 
 `npm test` executa os testes unitários e os testes HTTP com MariaDB quando `MYSQL_ROOT_PASSWORD` está configurado. Estes criam e removem somente um banco `agendaspro_test_<pid>`, sem utilizar os registros do banco da aplicação. `npm run test:unit` executa só os unitários; `npm run test:integration`, só os com banco.
 
@@ -18,7 +18,7 @@ O schema de referência é `sql/structure.sql`. A view canônica está em `sql/a
 
 Os status dos atendimentos são `agendado`, `pendente_pagamento`, `iniciado`, `realizado` e `cancelado`. O encerramento automático respeita a preferência `auto_finish_appointments` ativa. O status do atendimento é independente do pagamento; uma venda só fica `realizada` quando integralmente paga. Reservas, pagamentos e alterações de estoque usam transações.
 
-Agenda, clientes, estoque, relatórios e pagamentos manuais funcionam sem Asaas, OpenAI ou AWS. Sem configuração S3, imagens são gravadas em `public/uploads`. Com S3, o bucket é privado por padrão: a API devolve `/files/s3/<chave>`, que redireciona para uma URL assinada de 5 minutos (`S3_PUBLIC_READ=true` mantém o modo público legado). Para usar Pix automático, configure a integração sandbox, a conta da empresa e o webhook. Para habilitar o assistente WhatsApp, configure `OPENAI_API_KEY` e a integração de mensagens (`WHATSAPP_INBOUND_TOKEN` para entrada, `WHATSAPP_OUTBOUND_TOKEN` e `WHATSAPP_API_URL` para envio).
+Agenda, clientes, estoque, relatórios e pagamentos manuais funcionam sem Asaas, OpenAI ou AWS. Sem configuração S3, imagens são gravadas em `public/uploads`. Com S3, o bucket é privado por padrão: a API devolve `/files/s3/<chave>`, que redireciona para uma URL assinada de 5 minutos (`S3_PUBLIC_READ=true` mantém o modo público legado). Para usar Pix automático, configure a integração sandbox, a conta da empresa e o webhook. Para o WhatsApp, configure a Cloud API da Meta (`META_*` e `WHATSAPP_CLOUD_ENABLED`, em `docs/OPERACAO.md`).
 
 ## Produção (Heroku Eco)
 

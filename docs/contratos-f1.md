@@ -61,10 +61,7 @@ Com S3 privado (padrão), a URL salva é `<PUBLIC_API_URL>/files/s3/<chave>`. Um
 
 ## WhatsApp
 
-- Entrada: `POST /webhook/whatsapp`, com `Authorization: Bearer <WHATSAPP_INBOUND_TOKEN>` ou o header `apikey`, e corpo `{ phone, message }`.
-- Mensagem sem texto (áudio, imagem, figurinha): `200` com `returnObj.reply` contendo uma resposta educada.
-- Saída: `POST <WHATSAPP_API_URL>/message/sendText`, com `Bearer <WHATSAPP_OUTBOUND_TOKEN>`.
-- O bot só consulta e reagenda agendamentos do telefone remetente; quando o cadastro tem CPF, o CPF precisa bater.
+O relay antigo (`POST /webhook/whatsapp`) foi desligado e responde 410. O canal é a WhatsApp Cloud API: veja `contratos-f4.md`.
 
 ## Asaas
 

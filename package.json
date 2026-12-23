@@ -14,7 +14,9 @@
     "test:ci": "node --test --test-concurrency=1 test/unit/*.test.js test/*.test.js",
     "jobs:tick": "node scripts/jobs-tick.js",
     "jobs:run": "node scripts/jobs-run.js",
-    "db:encrypt-secrets": "node scripts/encrypt-secrets.js"
+    "db:encrypt-secrets": "node scripts/encrypt-secrets.js",
+    "demo": "node scripts/demo.js",
+    "demo:setup": "node scripts/demo.js --setup-only"
   },
   "repository": {
     "type": "git",
@@ -31,7 +33,6 @@
     "@aws-sdk/s3-request-presigner": "^3.1169.0",
     "axios": "^1.14.0",
     "bcrypt": "^6.0.0",
-    "body-parser": "^1.17.0",
     "cors": "^2.8.5",
     "dotenv": "^10.0.0",
     "express": "^4.17.1",
@@ -43,7 +44,7 @@
     "mysql": "^2.18.1",
     "node-cache": "^5.1.2",
     "node-cron": "^4.2.1",
-    "nodemailer": "^6.7.2",
+    "nodemailer": "^11.1.0",
     "openai": "^6.33.0"
   },
   "engines": {

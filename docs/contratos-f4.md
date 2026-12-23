@@ -102,9 +102,8 @@ Liga com `WHATSAPP_CLOUD_ENABLED=true` (sem isso, avisos são pulados com `not_c
 | `GET /whatsapp/usage?period=YYYY-MM` | membro | plano, mensagens usado/limite, `breakdown` por status, IA |
 
 ### Legado descontinuado
-`POST /webhook/whatsapp` (relay whatsapp-web.js) responde 410. `WHATSAPP_LEGACY_RELAY=true`
-reativa temporariamente. O repositório whatsapp-bot fica sem uso: desligar o processo e remover
-`WHATSAPP_API_URL`/tokens do relay após a virada.
+`POST /webhook/whatsapp` (relay whatsapp-web.js) responde sempre 410. O repositório whatsapp-bot ficou sem uso:
+desligue o processo e remova as variáveis `WHATSAPP_API_URL` e os tokens do relay.
 
 ### Configuração na Meta (manual)
 1. App Meta (Business) com o produto WhatsApp; WABA e número verificados → `META_WABA_ID`,

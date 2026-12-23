@@ -117,7 +117,6 @@ O `.env.example` traz a lista completa com comentários. Abaixo estão as que im
 | `META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_ACCESS_TOKEN`, `META_PHONE_NUMBER_ID` | F | App Meta → Configurações básicas (secret). WhatsApp → Configuração da API (Phone number ID). Use o token permanente de **usuário do sistema** (Business Settings). O verify token é um valor seu, repetido no cadastro do webhook. |
 | `META_WABA_ID`, `WHATSAPP_DISPLAY_PHONE` | R | Sincronização de templates e exibição. |
 | `META_GRAPH_VERSION`, `WHATSAPP_TEMPLATE_LANG` | O | `v21.0`, `pt_BR`. |
-| `WHATSAPP_LEGACY_RELAY` e `WHATSAPP_*_TOKEN`, `WHATSAPP_API_URL`, `WEBHOOK_SECRET_TOKEN` | O | Relay legado. Mantenha desligado em produção (o boot avisa). |
 
 ### IA (OpenAI, modelo `gpt-6-luna`)
 

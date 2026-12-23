@@ -171,7 +171,8 @@ async function migrate({ log = console.log } = {}) {
   const query = promisify(conn.query).bind(conn);
   const started = Date.now();
   try {
-    const [lock] = await query("SELECT GET_LOCK('agendaspro_schema', 30) AS acquired");
+    // GET_LOCK vale para o servidor inteiro: o nome leva o banco, senão bancos vizinhos esperam à toa.
+    const [lock] = await query("SELECT GET_LOCK(LEFT(CONCAT('agendaspro_schema:', DATABASE()), 64), 30) AS acquired");
     if (!lock.acquired) throw new Error('Outra migração está em execução.');
     const existingTables = (await query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")).length;
     await query('CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(100) PRIMARY KEY, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)');
@@ -205,7 +206,7 @@ async function migrate({ log = console.log } = {}) {
     await query('INSERT IGNORE INTO schema_migrations(version) VALUES (?)', [LEGACY_VERSION]);
     log(`Schema atualizado; dados existentes preservados (${Date.now() - started} ms).`);
   } finally {
-    await query("SELECT RELEASE_LOCK('agendaspro_schema')").catch(() => {});
+    await query("SELECT RELEASE_LOCK(LEFT(CONCAT('agendaspro_schema:', DATABASE()), 64))").catch(() => {});
     conn.end();
   }
 }
