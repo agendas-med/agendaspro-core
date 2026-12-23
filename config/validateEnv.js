@@ -74,7 +74,6 @@ function validateEnv(env = process.env) {
   if (isTrue(env.WHATSAPP_CLOUD_ENABLED)) {
     requireAll('WHATSAPP_CLOUD_ENABLED=true', ['META_APP_SECRET', 'META_VERIFY_TOKEN', 'META_ACCESS_TOKEN', 'META_PHONE_NUMBER_ID']);
   }
-  if (production && isTrue(env.WHATSAPP_LEGACY_RELAY)) warnings.push('WHATSAPP_LEGACY_RELAY: relay legado ligado em produção');
 
   // --- IA (F5) --------------------------------------------------------------
   if (isTrue(env.PUBLIC_CHAT_ENABLED)) {

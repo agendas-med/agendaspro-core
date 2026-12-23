@@ -2,40 +2,37 @@ const functions = require('../utils/functions');
 const plans = require('./plansService');
 const tokens = require('./publicTokens');
 const outbound = require('./whatsapp/outbound');
+const mailer = require('../config/sendEmail');
+const emailTemplates = require('../templates/emailTemplates');
 
 // Handlers de jobs da F3 (fila em banco; drenados por tick/drainSoon, sem processo sempre ligado).
 // Nunca registram telefone, e-mail ou nome em log.
 // F4: WhatsApp sai pela Cloud API oficial (outbound.notify: opt-out, janela 24h/modelo, quota).
 
-async function sendEmail({ to, subject, text }) {
-  if (!process.env.USER_EMAIL || !to) return false;
-  const transporter = require('../config/email');
-  await transporter.sendMail({ from: process.env.USER_EMAIL, to, subject, text });
-  return true;
+// Falha de e-mail aqui vira nova tentativa do job; sem credenciais, só pula o canal.
+async function sendEmail(message) {
+  try {
+    return await mailer.sendEmail(message);
+  } catch (error) {
+    if (error?.code === 'EMAIL_NOT_CONFIGURED') return false;
+    throw error;
+  }
 }
 
 // Lead do site institucional -> equipe comercial (e-mail e/ou WhatsApp configurados por env).
 async function leadNotify({ lead_id: leadId }) {
   const [lead] = await functions.executeSql('SELECT id, name, whatsapp, email, segment, source, message, created_at FROM leads WHERE id = ?', [leadId]);
   if (!lead) return { skipped: true };
-  const text = [
-    'Novo lead no site AgendasPRO',
-    `Nome: ${lead.name}`,
-    `WhatsApp: ${lead.whatsapp}`,
-    lead.email ? `E-mail: ${lead.email}` : null,
-    `Segmento: ${lead.segment}`,
-    `Origem: ${lead.source}`,
-    lead.message ? `Mensagem: ${lead.message}` : null,
-  ].filter(Boolean).join('\n');
+  const message = emailTemplates.newLead(lead);
   const channels = [];
   if (process.env.SALES_NOTIFY_EMAIL) {
-    if (await sendEmail({ to: process.env.SALES_NOTIFY_EMAIL, subject: `Novo lead: ${lead.segment}`, text })) channels.push('email');
+    if (await sendEmail({ to: process.env.SALES_NOTIFY_EMAIL, ...message })) channels.push('email');
   }
   if (process.env.SALES_NOTIFY_WHATSAPP) {
     // Aviso interno da plataforma (sem empresa): não conta quota de cliente.
     const result = await outbound.notify({
       companyId: null, phone: process.env.SALES_NOTIFY_WHATSAPP, purpose: 'lead_notify',
-      params: [lead.name, lead.whatsapp, lead.segment, lead.source], text,
+      params: [lead.name, lead.whatsapp, lead.segment, lead.source], text: message.text,
     });
     if (result.sent) channels.push('whatsapp');
   }
@@ -82,7 +79,10 @@ async function bookingConfirmation({ appointment_id: appointmentId, kind = 'conf
     return { skipped: true, reason: 'confirmado na conversa' };
   }
   if (!sent.length && row.email) {
-    if (await sendEmail({ to: row.email, subject: `Agendamento ${kind === 'rescheduled' ? 'remarcado' : 'confirmado'} - ${row.company_name}`, text })) sent.push('email');
+    const message = emailTemplates.bookingConfirmation({
+      name: row.customer_name, company: row.company_name, day: row.day, time: row.time, link, rescheduled: kind === 'rescheduled',
+    });
+    if (await sendEmail({ to: row.email, ...message })) sent.push('email');
   }
   return sent.length ? { sent } : { skipped: true, reason: 'sem canal' };
 }
