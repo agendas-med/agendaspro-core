@@ -197,12 +197,11 @@ async function listCommissions(companyId, { from, to } = {}) {
   const rows = await functions.executeSql(
     `SELECT id, sale_id, plan_code, commission_bps, gross_cents, commission_cents, split_applied, status, created_at, settled_at
      FROM sale_commissions WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT 500`, params);
-  const totals = { gross_cents: 0, commission_cents: 0, net_cents: 0 };
-  for (const row of rows) {
-    if (row.status !== 'settled') continue;
-    totals.gross_cents += Number(row.gross_cents);
-    totals.commission_cents += Number(row.commission_cents);
-  }
+  // Somado no banco: a lista para em 500 linhas, o total do período não.
+  const [sum] = await functions.executeSql(
+    `SELECT COALESCE(SUM(gross_cents), 0) AS gross, COALESCE(SUM(commission_cents), 0) AS commission
+       FROM sale_commissions WHERE ${where.join(' AND ')} AND status = 'settled'`, params);
+  const totals = { gross_cents: Number(sum.gross), commission_cents: Number(sum.commission) };
   totals.net_cents = totals.gross_cents - totals.commission_cents;
   return { items: rows.map(row => ({ ...row, split_applied: !!row.split_applied })), totals_settled: totals };
 }

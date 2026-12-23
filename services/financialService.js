@@ -1,7 +1,4 @@
 const functions = require("../utils/functions");
-const sendEmails = require("../config/sendEmail");
-const emailTemplates = require("../templates/emailTemplates");
-const { func } = require("joi");
 
 let financialService = {
     returnFinancial: function (company_id, clearCache = false) {
@@ -15,7 +12,7 @@ let financialService = {
                         c.image AS customer_image,
                         c.tel AS customer_tel,
                         DATE_FORMAT(a.date, '%Y-%m-%d %H:%i:%s') AS due_date,
-                        SUM(s.value * aps.quantity) AS value,
+                        SUM(COALESCE(aps.unit_price, s.value) * aps.quantity) AS value,
                         CASE 
                             WHEN a.payment_status = 'pago' THEN "Pago"
                             WHEN a.date >= NOW() THEN "Em Aberto"

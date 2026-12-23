@@ -1,14 +1,37 @@
 const functions = require('../utils/functions');
-const cents = value => Math.round(Number(value) * 100);
+const { toCents, centsToDecimal } = require('../utils/money');
+const cents = value => (value === null || value === undefined || value === '' ? 0 : toCents(value));
+// Preço do serviço no agendamento; services.value só cobre linhas gravadas durante o deploy da 023.
+const SERVICE_PRICE = 'COALESCE(aps.unit_price, s.value)';
 
-async function validateLinks(query, companyId, customerId, appointmentId, saleId = 0) {
+const APPOINTMENT_CANCELED = 'O agendamento desta venda está cancelado. Reabra o agendamento antes de alterar a venda.';
+
+function summarize(sale, products, services, payments) {
+  const debts = [...products, ...services].map(item => {
+    const quantity = Number(item.quantity || 1);
+    return { name: quantity > 1 ? `${item.name} (x${quantity})` : item.name, cents: cents(item.value) * quantity };
+  });
+  const paidByType = {};
+  for (const payment of payments) paidByType[payment.payment_type] = (paidByType[payment.payment_type] || 0) + cents(payment.amount);
+  const sum = values => values.reduce((total, value) => total + value, 0);
+  return {
+    ...sale, products, services, payments,
+    debts_list: debts.map(item => ({ name: item.name, value: centsToDecimal(item.cents) })),
+    payments_summary: Object.fromEntries(Object.entries(paidByType).map(([type, value]) => [type, centsToDecimal(value)])),
+    total: centsToDecimal(sum(debts.map(item => item.cents))),
+    total_paid: centsToDecimal(sum(Object.values(paidByType))),
+  };
+}
+
+async function validateLinks(query, companyId, customerId, appointmentId, { saleId = 0, status } = {}) {
   const customers = await query('SELECT id FROM customers WHERE id = ? AND company_id = ?', [customerId, companyId]);
   if (!customers.length) throw new Error('Cliente não encontrado nesta empresa.');
   if (appointmentId) {
-    const appointments = await query('SELECT id FROM appointments WHERE id = ? AND company_id = ? AND customer_id = ? FOR UPDATE', [appointmentId, companyId, customerId]);
+    const appointments = await query('SELECT id, canceled FROM appointments WHERE id = ? AND company_id = ? AND customer_id = ? FOR UPDATE', [appointmentId, companyId, customerId]);
     if (!appointments.length) throw new Error('Agendamento inválido para esta empresa e cliente.');
     const linked = await query('SELECT id FROM sales WHERE appointment_id = ? AND id <> ? FOR UPDATE', [appointmentId, saleId]);
     if (linked.length) throw new Error('Este agendamento já possui uma venda.');
+    if (Number(appointments[0].canceled) === 1 && status !== 'cancelada') throw new Error(APPOINTMENT_CANCELED);
   }
 }
 async function replaceProducts(query, sale, products, status) {
@@ -59,14 +82,14 @@ const salesService = {
   async totals(query, sale) {
     const [row] = await query(`SELECT
       COALESCE((SELECT SUM(quantity * unit_price) FROM sales_products WHERE sale_id = ?), 0) +
-      COALESCE((SELECT SUM(aps.quantity * s.value) FROM appointment_services aps JOIN services s ON s.id = aps.service_id WHERE aps.appointment_id = ?), 0) AS total,
+      COALESCE((SELECT SUM(aps.quantity * ${SERVICE_PRICE}) FROM appointment_services aps JOIN services s ON s.id = aps.service_id WHERE aps.appointment_id = ?), 0) AS total,
       COALESCE((SELECT SUM(amount) FROM payments WHERE sale_id = ?), 0) AS total_paid`, [sale.id, sale.appointment_id, sale.id]);
     return { total: Number(row.total), total_paid: Number(row.total_paid) };
   },
   async create(companyId, customerId, appointmentId, products = [], status = 'em_aberto') {
     if (status === 'realizada') throw new Error('Cadastre a venda e registre o pagamento antes de finalizar.');
     return functions.executeTransaction(async query => {
-      await validateLinks(query, companyId, customerId, appointmentId);
+      await validateLinks(query, companyId, customerId, appointmentId, { status });
       const result = await query('INSERT INTO sales (company_id, customer_id, appointment_id, status) VALUES (?, ?, ?, ?)', [companyId, customerId, appointmentId || null, status]);
       await replaceProducts(query, { id: result.insertId, company_id: companyId, status: 'cancelada' }, products, status);
       return result.insertId;
@@ -77,7 +100,7 @@ const salesService = {
       const sale = await this.lockSale(query, id, companyId);
       if (sale.status === 'realizada') throw new Error('A venda já foi concluída.');
       if (sale.pix_asaas_id) throw new Error('Cancele ou aguarde o pagamento do Pix antes de alterar a venda.');
-      await validateLinks(query, companyId, customerId, appointmentId, id);
+      await validateLinks(query, companyId, customerId, appointmentId, { saleId: id, status });
       const [paid] = await query('SELECT COUNT(*) AS total FROM payments WHERE sale_id = ?', [id]);
       if (paid.total) {
         const old = await query('SELECT product_id AS id, quantity FROM sales_products WHERE sale_id = ? ORDER BY product_id', [id]);
@@ -103,34 +126,43 @@ const salesService = {
       await query('DELETE FROM sales WHERE id = ? AND company_id = ?', [id, companyId]);
     });
   },
-  async returnSaleProducts(id) {
-    return functions.executeSql(`SELECT p.id, p.name, sp.unit_price AS value, p.description, p.cost, sp.quantity,
-      p.current_stock + IF(s.status = 'cancelada', 0, sp.quantity) AS available_quantity
-      FROM sales_products sp JOIN products p ON p.id = sp.product_id JOIN sales s ON s.id = sp.sale_id WHERE sp.sale_id = ?`, [id]);
-  },
-  async returnSaleServices(id) {
-    return functions.executeSql(`SELECT s.*, aps.quantity FROM services s JOIN appointment_services aps ON aps.service_id = s.id
-      JOIN sales sa ON sa.appointment_id = aps.appointment_id WHERE sa.id = ?`, [id]);
-  },
-  async returnPayments(id) { return functions.executeSql('SELECT * FROM payments WHERE sale_id = ? ORDER BY id', [id]); },
-  async decorate(sale) {
-    const [products, services, payments] = await Promise.all([this.returnSaleProducts(sale.id), this.returnSaleServices(sale.id), this.returnPayments(sale.id)]);
-    const debts_list = [...products, ...services].map(item => ({ name: Number(item.quantity || 1) > 1 ? `${item.name} (x${item.quantity})` : item.name, value: Number(item.value) * Number(item.quantity || 1) }));
-    const payments_summary = {};
-    for (const payment of payments) payments_summary[payment.payment_type] = (payments_summary[payment.payment_type] || 0) + Number(payment.amount);
-    return { ...sale, products, services, payments, debts_list, payments_summary,
-      total: debts_list.reduce((sum, item) => sum + item.value, 0), total_paid: payments.reduce((sum, payment) => sum + Number(payment.amount), 0) };
+  // Itens e pagamentos de várias vendas em 3 consultas (antes: 3 por venda da lista).
+  async decorateAll(sales) {
+    if (!sales.length) return [];
+    const ids = sales.map(sale => sale.id);
+    const [products, services, payments] = await Promise.all([
+      functions.executeSql(`SELECT sp.sale_id AS _sale, p.id, p.name, sp.unit_price AS value, p.description, p.cost, sp.quantity,
+        p.current_stock + IF(s.status = 'cancelada', 0, sp.quantity) AS available_quantity
+        FROM sales_products sp JOIN products p ON p.id = sp.product_id JOIN sales s ON s.id = sp.sale_id WHERE sp.sale_id IN (?) ORDER BY sp.sale_id, p.id`, [ids]),
+      // value/cost são os do momento do agendamento, não os atuais do cadastro.
+      functions.executeSql(`SELECT sa.id AS _sale, s.*, ${SERVICE_PRICE} AS value, COALESCE(aps.unit_cost, s.cost) AS cost, aps.quantity
+        FROM sales sa JOIN appointment_services aps ON aps.appointment_id = sa.appointment_id JOIN services s ON s.id = aps.service_id
+        WHERE sa.id IN (?) ORDER BY sa.id, s.id`, [ids]),
+      functions.executeSql('SELECT * FROM payments WHERE sale_id IN (?) ORDER BY id', [ids]),
+    ]);
+    const group = (rows, key) => {
+      const map = new Map(ids.map(id => [id, []]));
+      for (const row of rows) {
+        const { _sale, ...item } = row;
+        map.get(row[key])?.push(item);
+      }
+      return map;
+    };
+    const byProduct = group(products, '_sale');
+    const byService = group(services, '_sale');
+    const byPayment = group(payments, 'sale_id');
+    return sales.map(sale => summarize(sale, byProduct.get(sale.id), byService.get(sale.id), byPayment.get(sale.id)));
   },
   async returnSale(id, companyId) {
     const [sale] = await functions.executeSql(`SELECT s.*, c.name AS customer_name, c.image AS customer_image
       FROM sales s JOIN customers c ON c.id = s.customer_id WHERE s.id = ? AND s.company_id = ?`, [id, companyId]);
     if (!sale) throw new Error('Venda não encontrada nesta empresa.');
-    return this.decorate(sale);
+    return (await this.decorateAll([sale]))[0];
   },
   async returnSales(companyId) {
     const sales = await functions.executeSql(`SELECT s.*, c.name AS customer_name, c.image AS customer_image
       FROM sales s JOIN customers c ON c.id = s.customer_id WHERE s.company_id = ? ORDER BY s.id DESC`, [companyId]);
-    return Promise.all(sales.map(sale => this.decorate(sale)));
+    return this.decorateAll(sales);
   },
 };
 module.exports = salesService;

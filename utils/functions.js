@@ -1,134 +1,51 @@
-const { pool, mysql } = require("../mysql");
+const { pool } = require("../mysql");
 const NodeCache = require('node-cache');
 const cache = new NodeCache();
-const crypto = require('crypto');
 const util = require('util');
 
-let queriesQuantity = 0;
-let queriesServedByCache = 0;
+const READ_ONLY = /^\s*(SELECT|SHOW|EXPLAIN|SET)\b/i;
 
 let functions = {
+    // useCache guarda o resultado em memória; qualquer escrita limpa o cache inteiro.
     executeSql: function (query, queryParams = [], useCache = false, cacheSeconds = 60) {
+        const cacheKey = query + JSON.stringify(queryParams);
+        if (useCache) {
+            const cached = cache.get(cacheKey);
+            if (cached !== undefined) return Promise.resolve(cached);
+        }
         return new Promise((resolve, reject) => {
-            let cacheKey = query + JSON.stringify(queryParams);
-            const cachedResult = cache.get(cacheKey);
-
-            if (useCache && cachedResult !== undefined) {
-                queriesServedByCache++;
-                resolve(cachedResult);
-            } else {
-                pool.getConnection((error, conn) => {
-                    if (error) {
-                        reject(error);
-                        return;
-                    }
-
-                    conn.query("SET time_zone = '-03:00';");
-        
-                    conn.query(query, queryParams, (err, results) => {
-                        conn.release();
-                        if (err) {
-                            reject(err);
-                            return;
-                        }
-        
-                        cacheKey = query + JSON.stringify(queryParams);
-    
-                        if (!/^\s*(SELECT|SHOW|EXPLAIN|SET)\b/i.test(query)) cache.flushAll();
-                        if (useCache) {
-                            cache.set(cacheKey, results, cacheSeconds);
-                        } else {
-                            if (cache.has(cacheKey)) {
-                                cache.del(cacheKey);
-                            }
-                        }
-    
-                        queriesQuantity++;    
-                        resolve(results);
-                    });
-                });
-            }
+            pool.query(query, queryParams, (error, results) => {
+                if (error) return reject(error);
+                if (!READ_ONLY.test(query)) cache.flushAll();
+                if (useCache) cache.set(cacheKey, results, cacheSeconds);
+                else cache.del(cacheKey);
+                resolve(results);
+            });
         });
     },
-    /**
-     * Executa uma série de queries dentro de uma transação MySQL.
-     * Garante que todas as operações sejam atômicas (ou todas são bem-sucedidas, ou todas falham).
-     * * @param {Array<Object>} queries - Um array de objetos, onde cada objeto contém uma string 'query' e um array de 'queryParams'.
-     * @returns {Promise<Array<Object>>} Uma promise que resolve com os resultados de cada query em um array, ou rejeita em caso de erro, desfazendo a transação.
-     * * @example
-     * // Exemplo de uso para registrar uma venda com múltiplos itens
-     * const queriesDeVenda = [
-     * {
-     * query: "INSERT INTO orders (customer_id, order_date) VALUES (?, NOW())",
-     * queryParams: [101]
-     * },
-     * {
-     * query: "UPDATE products SET current_stock = current_stock - ? WHERE id = ?",
-     * queryParams: [2, 50] // Saída de 2 unidades do produto de ID 50
-     * },
-     * {
-     * query: "UPDATE products SET current_stock = current_stock - ? WHERE id = ?",
-     * queryParams: [1, 51] // Saída de 1 unidade do produto de ID 51
-     * }
-     * ];
-     * * executeTransaction(queriesDeVenda)
-     * .then(results => {
-     * console.log("Transação concluída com sucesso:", results);
-     * })
-     * .catch(error => {
-     * console.error("Erro na transação:", error);
-     * });
-     */
-    executeTransaction(queries) {
-        return new Promise(async (resolve, reject) => {
-            
-            let conn;
-            try {
-                const getConnection = util.promisify(pool.getConnection).bind(pool);
-                conn = await getConnection();
-                
-                const beginTransaction = util.promisify(conn.beginTransaction).bind(conn);
-                const query = util.promisify(conn.query).bind(conn);
-                const commit = util.promisify(conn.commit).bind(conn);
-
-                await query("SET time_zone = '-03:00'");
-                await beginTransaction();
-
-                if (typeof queries === 'function') {
-                    const result = await queries(query);
-                    await commit();
-                    cache.flushAll();
-                    return resolve(result);
-                }
-
-                const results = [];
-
-                for (const q of queries) {
-                    const rows = await query(q.query, q.queryParams);
-                    results.push(rows);
-                }
-
-                await commit();
-                cache.flushAll();
-                resolve(results);
-
-            } catch (error) {
-                if (conn) {
-                    try {
-                        const rollback = util.promisify(conn.rollback).bind(conn);
-
-                        await rollback();
-                    } catch (rollbackError) {
-                        console.error("Erro durante o rollback:", rollbackError);
-                    }
-                }
-                reject(error);
-            } finally {
-                if (conn) {
-                    conn.release();
-                }
+    // Tudo ou nada. Recebe uma função async (query) => resultado, ou uma lista de { query, queryParams }.
+    async executeTransaction(work) {
+        const conn = await util.promisify(pool.getConnection).call(pool);
+        const query = util.promisify(conn.query).bind(conn);
+        try {
+            await util.promisify(conn.beginTransaction).call(conn);
+            let result;
+            if (typeof work === 'function') {
+                result = await work(query);
+            } else {
+                result = [];
+                for (const item of work) result.push(await query(item.query, item.queryParams));
             }
-        });
+            await util.promisify(conn.commit).call(conn);
+            cache.flushAll();
+            return result;
+        } catch (error) {
+            await util.promisify(conn.rollback).call(conn)
+                .catch(rollbackError => console.error("[mysql] falha no rollback:", rollbackError?.code || 'erro'));
+            throw error;
+        } finally {
+            conn.release();
+        }
     },
     createResponse: function (message, returnObj, request_type, request_status) {
         let response = {
@@ -142,93 +59,22 @@ let functions = {
 
         return response;
     },
-    generateToken: function () {
-        const randomPart = crypto.randomBytes(5).toString('hex').substring(0, 10);
-        const timestamp = new Date().toISOString().replace(/\D/g, '').substring(0, 14);
-        const token = `${randomPart.slice(0, 5)}${timestamp}${randomPart.slice(5)}`;
-
-        return token;
+    insertCompanyPreference: async function (company_id, preference_code, active) {
+        const [current] = await functions.executeSql(
+            `SELECT id FROM config_companies_preferences
+              WHERE company_id = ? AND preference_id = (SELECT id FROM preferences WHERE code = ?)`,
+            [company_id, preference_code]
+        );
+        if (current) {
+            await functions.executeSql(`UPDATE config_companies_preferences SET active = ? WHERE id = ?`, [active, current.id]);
+            return;
+        }
+        await functions.executeSql(
+            `INSERT INTO config_companies_preferences (company_id, preference_id, active)
+             VALUES (?, (SELECT id FROM preferences WHERE code = ?), ?)`,
+            [company_id, preference_code, active]
+        );
     },
-    insertCompanyPreference: function (company_id, preference_code) {
-        this.executeSql(
-            `
-                DELETE FROM
-                    config_companies_preferences
-                WHERE
-                    company_id = ?
-                AND
-                    preference_id = (SELECT id FROM preferences WHERE code = ?)
-            `, [company_id, preference_code]
-        )
-    },
-    insertCompanyPreference: function (company_id, preference_code, active) {
-        return new Promise((resolve, reject) => {
-            this.executeSql(
-                `
-                    SELECT
-                        *
-                    FROM 
-                        config_companies_preferences
-                    WHERE
-                        company_id = ? AND preference_id = (SELECT id FROM preferences WHERE code = ?)
-                `, [company_id, preference_code]
-            ).then((results) => {
-                if (results.length > 0) {
-                    this.executeSql(
-                        `
-                            UPDATE 
-                                config_companies_preferences
-                            SET 
-                                active = ?
-                            WHERE
-                                id = ?
-                        `, [active, results[0].id]
-                    ).then(() => {
-                        resolve();
-                    }).catch((error) => {
-                        reject(error);
-                    })
-                } else {
-                    this.executeSql(
-                        `
-                            INSERT INTO
-                                config_companies_preferences
-                                (company_id, preference_id, active)
-                            VALUES
-                                (?, (SELECT id FROM preferences WHERE code = ?), ?)
-                        `, [company_id, preference_code, active]
-                    ).then(() => {
-                        resolve();
-                    }).catch((error) => {
-                        reject(error);
-                    })
-                }
-            })
-        })
-    },
-    getCompanyPreference: function (company_id, preference_code) {
-        return new Promise((resolve, reject) => {
-            functions.executeSql(
-                `
-                    SELECT
-                        p.*
-                    FROM
-                        preferences p
-                    INNER JOIN
-                        config_companies_preferences ccp ON ccp.preference_id = p.id AND p.code = ?
-                    WHERE
-                        ccp.company_id = ?
-                `, [preference_code, company_id], true, 60
-            ).then((results) => {
-                resolve(results[0]);
-            })
-        })
-    },
-    // Identificadores escapados com ?? (nunca interpolados).
-    returnColumn: function (table, value, targetColumn, referenceColumn = "id") {
-        return functions.executeSql("SELECT ?? FROM ?? WHERE ?? = ? LIMIT 1", [targetColumn, table, referenceColumn, value])
-            .then((results) => results[0] ? results[0][targetColumn] : undefined);
-    }
-}
+};
 
 module.exports = functions;

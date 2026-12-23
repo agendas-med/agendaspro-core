@@ -18,18 +18,24 @@ let schema = {
         "string.max": errors.string.max(255),
         "any.required": errors.string.empty(),
       }),
+    // Hora de parede da empresa: YYYY-MM-DD, com ou sem HH:mm[:ss]. Data inexistente (31/02) é recusada aqui.
     date: Joi.string()
-      .min(10)
-      .max(19)
+      .pattern(/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$/)
+      .custom((value, helpers) => {
+        const iso = value.replace(" ", "T").concat(value.length === 10 ? "T00:00" : "", "Z");
+        const parsed = new Date(iso);
+        return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value.slice(0, 10)) ? value : helpers.error("string.pattern.base");
+      })
       .required()
       .messages({
         "string.base": errors.string.base(),
-        "string.min": errors.string.min(10),
-        "string.max": errors.string.max(19),
+        "string.empty": errors.string.empty(),
+        "string.pattern.base": "Informe uma data e um horário válidos.",
         "any.required": errors.string.empty(),
       }),
-    duration: Joi.number().integer().min(1).required().messages({
+    duration: Joi.number().integer().min(1).max(10080).required().messages({
       "number.base": errors.integer.base(),
+      "number.max": "A duração do agendamento deve ser de no máximo 7 dias.",
       "number.integer": errors.integer.integer(),
       "number.min": "A duração do serviço deve ser no mínimo 1 minuto.",
       "any.required": errors.string.empty(),

@@ -23,5 +23,12 @@ let pool = mysql.createPool({
     },
 });
 
+// Uma vez por conexão física. Antes era repetido a cada consulta (uma ida extra ao banco).
+pool.on('connection', connection => {
+    connection.query("SET time_zone = '-03:00'", error => {
+        if (error) console.error('[mysql] falha ao definir o fuso da conexão:', error.code);
+    });
+});
+
 exports.pool = pool;
 exports.mysql = mysql;

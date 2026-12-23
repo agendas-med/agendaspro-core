@@ -21,10 +21,22 @@ async function validateItems(query, companyId, customerId, services, address) {
     return { id: row.id, quantity };
   });
 }
+// Congela preço e custo no agendamento. Serviço que já estava mantém o valor combinado:
+// remarcar ou editar não reajusta o preço; só um serviço recém-incluído recebe o preço atual.
 async function saveServices(query, id, services) {
+  const previous = await query('SELECT service_id, unit_price, unit_cost FROM appointment_services WHERE appointment_id = ?', [id]);
   await query('DELETE FROM appointment_services WHERE appointment_id = ?', [id]);
-  if (services.length) await query('INSERT INTO appointment_services (service_id, appointment_id, quantity) VALUES ?', [services.map(service => [service.id, id, service.quantity || 1])]);
+  if (!services.length) return;
+  const current = await query('SELECT id, value, cost FROM services WHERE id IN (?)', [services.map(service => service.id)]);
+  const rows = services.map(service => {
+    const old = previous.find(item => item.service_id === Number(service.id));
+    const now = current.find(item => item.id === Number(service.id));
+    return [service.id, id, service.quantity || 1, old?.unit_price ?? now?.value ?? null, old?.unit_cost ?? now?.cost ?? null];
+  });
+  await query('INSERT INTO appointment_services (service_id, appointment_id, quantity, unit_price, unit_cost) VALUES ?', [rows]);
 }
+const SERVICES_SQL = `SELECT aps.appointment_id AS _appointment, s.*, COALESCE(aps.unit_price, s.value) AS value, COALESCE(aps.unit_cost, s.cost) AS cost, aps.quantity
+  FROM appointment_services aps JOIN services s ON s.id = aps.service_id WHERE aps.appointment_id IN (?) ORDER BY aps.appointment_id, s.id`;
 // Datas do banco são "hora de parede" do fuso da empresa (APP_TIMEZONE, padrão America/Sao_Paulo).
 // Aceita YYYY-MM-DD, YYYY-MM-DD[ T]HH:mm[:ss[.sss]] e ISO com offset (FullCalendar envia
 // "2027-03-01T00:00:00-03:00": a hora de parede já é a da empresa e o offset é descartado).
@@ -101,37 +113,13 @@ async function ensureSlot(query, companyId, date, duration, excludedId = 0, { pr
     }
   }
 }
-// Follow-up 1: escolhe o primeiro profissional ativo que atende TODOS os serviços e está livre
-// (conflitos, bloqueios e expediente, se cadastrado). Sem nenhum profissional apto, devolve null
-// (regra legada: agendamento da empresa). Com aptos mas todos ocupados: slot_taken.
-async function pickProfessional(query, companyId, serviceIds, date, duration) {
-  const ids = [...new Set((serviceIds || []).map(Number).filter(Boolean))];
-  if (!ids.length) return null;
-  const candidates = await query(`SELECT p.id FROM professionals p
-    JOIN professional_services ps ON ps.professional_id = p.id AND ps.company_id = p.company_id
-    WHERE p.company_id = ? AND p.active = 1 AND ps.service_id IN (?)
-    GROUP BY p.id HAVING COUNT(DISTINCT ps.service_id) = ? ORDER BY p.id`, [companyId, ids, ids.length]);
-  if (!candidates.length) return null;
-  for (const candidate of candidates) {
-    try {
-      await ensureSlot(query, companyId, date, duration, 0, { professionalId: candidate.id, verified: true });
-      return candidate.id;
-    } catch (error) {
-      if (error?.code !== 'slot_taken') throw error;
-    }
-  }
-  throw slotTaken('Nenhum profissional disponível neste horário.');
-}
-
 const appointmentsService = {
-  // autoAssign: sem professionalId, escolhe um profissional apto e livre (bot legado do WhatsApp).
-  async create(companyId, customerId, customerName, date, duration, observations, services, status, address = {}, { professionalId = null, autoAssign = false } = {}) {
+  async create(companyId, customerId, customerName, date, duration, observations, services, status, address = {}, { professionalId = null } = {}) {
     return functions.executeTransaction(async query => {
       await query('SELECT id FROM companies WHERE id = ? FOR UPDATE', [companyId]);
       const items = await validateItems(query, companyId, customerId, services, address || {});
       const state = transition({}, status);
-      let professional = await assertProfessional(query, companyId, professionalId);
-      if (!professional && autoAssign && !state.canceled) professional = await pickProfessional(query, companyId, (services || []).map(s => s.id), date, duration);
+      const professional = await assertProfessional(query, companyId, professionalId);
       if (!state.canceled) await ensureSlot(query, companyId, date, duration, 0, { professionalId: professional, verified: true });
       const values = [companyId, customerId, customerName, date, duration, observations || '', state.checkin, state.checkout, state.canceled, state.payment_status, ...addressFields.map(field => address?.[field] || null), professional];
       const result = await query(`INSERT INTO appointments
@@ -189,15 +177,16 @@ const appointmentsService = {
       await query('DELETE FROM appointments WHERE id = ? AND company_id = ?', [id, companyId]);
     });
   },
-  async insertAppointmentServices(id, services) { return functions.executeTransaction(query => saveServices(query, id, services)); },
-  async deleteAppointmentServices(id) { return functions.executeSql('DELETE FROM appointment_services WHERE appointment_id = ?', [id]); },
-  async getAppointmentServices(id) {
-    return functions.executeSql('SELECT s.*, aps.quantity FROM appointment_services aps JOIN services s ON s.id = aps.service_id WHERE aps.appointment_id = ?', [id]);
+  // Serviços de vários agendamentos em uma consulta: Map(id -> serviços).
+  async servicesByAppointment(ids) {
+    const map = new Map(ids.map(id => [id, []]));
+    if (!ids.length) return map;
+    for (const { _appointment, ...service } of await functions.executeSql(SERVICES_SQL, [ids])) map.get(_appointment)?.push(service);
+    return map;
   },
   // F4: date/start/end/checkin/checkout saem como hora de parede "YYYY-MM-DD HH:mm:ss" (sem offset),
   // formatadas no SQL (DATE_FORMAT não depende do timezone do pool). Antes: Date + ISO com Z.
-  async decorate(appointment) {
-    const services = await this.getAppointmentServices(appointment.id);
+  decorate(appointment, services = []) {
     const { _wall_date, _wall_checkin, _wall_checkout, ...row } = appointment;
     const start = _wall_date || (row.date ? dbWall(row.date) : null);
     const end = start ? minutesToWall(wallMinutes(start) + Number(row.duration || 0)) : null;
@@ -210,7 +199,7 @@ const appointmentsService = {
     const [appointment] = await functions.executeSql(`SELECT c.image, a.*, ${WALL_FIELDS}, SUBSTRING_INDEX(a.customer_name, ' ', 1) AS first_name
       FROM appointment_status_view a JOIN customers c ON c.id = a.customer_id WHERE a.id = ? AND a.company_id = ?`, [id, companyId]);
     if (!appointment) throw new Error('Agendamento não encontrado.');
-    return this.decorate(appointment);
+    return this.decorate(appointment, (await this.servicesByAppointment([appointment.id])).get(appointment.id));
   },
   async getAllByCompany(companyId, clearCache = false, targetDate = null, range = {}) {
     let sql = `SELECT c.image, a.*, ${WALL_FIELDS}, SUBSTRING_INDEX(a.customer_name, ' ', 1) AS first_name
@@ -229,7 +218,8 @@ const appointmentsService = {
     if (range.end) { const end = parseRangeDate(range.end); sql += end.dateOnly ? ' AND a.date < DATE_ADD(?, INTERVAL 1 DAY)' : ' AND a.date < ?'; params.push(end.value); }
     sql += " ORDER BY FIELD(a.status, 'iniciado', 'pendente_pagamento', 'agendado', 'realizado', 'cancelado'), a.date";
     const appointments = await functions.executeSql(sql, params);
-    return Promise.all(appointments.map(appointment => this.decorate(appointment)));
+    const services = await this.servicesByAppointment(appointments.map(appointment => appointment.id));
+    return appointments.map(appointment => this.decorate(appointment, services.get(appointment.id)));
   },
   async changeState(companyId, id, status) {
     return functions.executeTransaction(async query => {
@@ -251,6 +241,5 @@ const appointmentsService = {
 // Exportado para o bot reutilizar a mesma checagem de conflito dentro da transação.
 appointmentsService.ensureSlot = ensureSlot;
 appointmentsService.saveServices = saveServices;
-appointmentsService.pickProfessional = pickProfessional;
 appointmentsService.OCCUPYING_SQL = OCCUPYING_SQL;
 module.exports = appointmentsService;

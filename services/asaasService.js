@@ -14,6 +14,10 @@ const getHeaders = (apiKey) => ({
 // Log sem payload/PII: só status HTTP e códigos de erro do Asaas.
 const safeError = (error) => ({ status: error?.response?.status, codes: (error?.response?.data?.errors || []).map((e) => e.code).slice(0, 3), message: error?.response ? undefined : String(error?.message || error).slice(0, 200) });
 
+// Data (YYYY-MM-DD) no fuso da plataforma. Em UTC, cobrança criada após as 21h saía com o dia seguinte.
+const todayInTimezone = () => new Intl.DateTimeFormat("en-CA", { timeZone: process.env.APP_TIMEZONE || "America/Sao_Paulo" })
+  .format(new Date());
+
 const asaasService = {
   async cancelCharge(id, apiKey) {
     const { data } = await axios.get(`${ASAAS_URL}/payments/${id}`, { headers: getHeaders(apiKey), timeout: 15000 });
@@ -138,6 +142,7 @@ const asaasService = {
   // 3. PIX FRENTE DE CAIXA COM SPLIT DE 5% (Chamado com a API Key da Subconta)
   // ---------------------------------------------------------------------------
   createPixCharge: async function (args, subaccountApiKey) {
+    let chargeId = null;
     try {
       if (args.value < 5) {
         throw new Error(
@@ -146,7 +151,7 @@ const asaasService = {
       }
 
       // 1. Gera a data de hoje no formato YYYY-MM-DD exigido pelo Asaas
-      const today = new Date().toISOString().split("T")[0];
+      const today = todayInTimezone();
 
       // 2. Monta o payload garantindo os tipos de dados corretos
       const payload = {
@@ -163,6 +168,8 @@ const asaasService = {
       const response = await axios.post(`${ASAAS_URL}/payments`, payload, {
         headers: getHeaders(subaccountApiKey),
       });
+
+      chargeId = response.data.id;
 
       const qrCodeResponse = await axios.get(
         `${ASAAS_URL}/payments/${response.data.id}/pixQrCode`,
@@ -186,44 +193,15 @@ const asaasService = {
         "[Asaas Error - Create Pix]:",
         safeError(error),
       );
+      // A cobrança já existe no Asaas mas ninguém a verá aqui: cancela para não ficar órfã.
+      if (chargeId) {
+        await this.cancelCharge(chargeId, subaccountApiKey).catch((cancelError) =>
+          console.error(`[Asaas Error - Cancel orphan Pix ${chargeId}]:`, safeError(cancelError)));
+      }
       throw error;
     }
   },
 
-  // ---------------------------------------------------------------------------
-  // 4. LINK DE PAGAMENTO WHATSAPP COM SPLIT DE 5% (Chamado com API Key Subconta)
-  // ---------------------------------------------------------------------------
-  createPaymentLink: async function (args, subaccountApiKey) {
-    try {
-      const payload = {
-        customer: args.customerAsaasId,
-        billingType: "PIX",
-        value: args.value,
-        dueDate: new Date(new Date().getTime() + 24 * 60 * 60 * 1000)
-          .toISOString()
-          .split("T")[0],
-        externalReference: args.externalReference,
-        description: args.description,
-        // Split calculado pelo chamador conforme o plano efetivo (ver billingService.commissionSplit).
-        ...(Array.isArray(args.split) && args.split.length ? { split: args.split } : {}),
-      };
-
-      const response = await axios.post(`${ASAAS_URL}/payments`, payload, {
-        headers: getHeaders(subaccountApiKey),
-      });
-
-      return {
-        paymentId: response.data.id,
-        url: response.data.invoiceUrl,
-      };
-    } catch (error) {
-      console.error(
-        "[Asaas Error - Create Payment Link]:",
-        safeError(error),
-      );
-      throw error;
-    }
-  },
   // ---------------------------------------------------------------------------
   // 5. STATUS DA CONTA E ONBOARDING (Chamado com API Key Subconta)
   // ---------------------------------------------------------------------------

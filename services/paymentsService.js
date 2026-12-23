@@ -22,6 +22,10 @@ const paymentsService = {
     return functions.executeTransaction(async query => {
       const sale = await sales.lockSale(query, data.sale_id, companyId);
       if (sale.status !== 'em_aberto') throw new Error('A venda não está em aberto.');
+      if (sale.appointment_id) {
+        const [appointment] = await query('SELECT canceled FROM appointments WHERE id = ?', [sale.appointment_id]);
+        if (Number(appointment?.canceled) === 1) throw new Error('O agendamento desta venda está cancelado. Reabra o agendamento antes de receber.');
+      }
       if (Number(data.customer_id) !== sale.customer_id) throw new Error('Cliente diferente do cliente da venda.');
       if (sale.pix_asaas_id) throw new Error('Aguarde ou cancele a cobrança Pix existente.');
       const totals = await sales.totals(query, sale);
@@ -58,6 +62,7 @@ const paymentsService = {
       await asaas.cancelCharge(sale.pix_asaas_id, decryptKey(company.asaas_api_key));
       await query("DELETE FROM accounts_receivable WHERE sale_id = ? AND payment_type = 'pix_asaas' AND status = 'EM ABERTO'", [sale.id]);
       await query('UPDATE sales SET pix_asaas_id = NULL, pix_payload = NULL, pix_expiration_date = NULL, pix_encoded_image = NULL WHERE id = ? AND company_id = ?', [sale.id, companyId]);
+      await billing.setCommissionStatus(query, sale.pix_asaas_id, 'canceled');
     });
   },
   async confirm(payment) {

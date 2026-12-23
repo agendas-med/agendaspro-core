@@ -1,7 +1,6 @@
 const functions = require("../utils/functions");
-const sendEmails = require("../config/sendEmail");
-const emailTemplates = require("../templates/emailTemplates");
 const moment = require("moment");
+const { HttpError } = require("../middleware/errorHandler");
 
 moment.locale('pt-br');
 
@@ -17,10 +16,11 @@ let reportsService = {
                 } else if (tipoFiltro === 'semanal') {
                     dataBase = moment(dataReferencia, 'GGGG-[W]WW');
                 } else {
-                    return reject(new Error('Tipo de filtro inválido. Use "anual" ou "semanal".'));
+                    return reject(new HttpError(400, 'Tipo de filtro inválido. Use "anual" ou "semanal".'));
                 }
+                if (!dataBase.isValid()) return reject(new HttpError(400, 'Data de referência inválida.'));
             } catch (err) {
-                return reject(new Error('Data de referência inválida.'));
+                return reject(new HttpError(400, 'Data de referência inválida.'));
             }
             
             try {
@@ -93,12 +93,12 @@ let reportsService = {
         return new Promise((resolve, reject) => {
             let dateFilter, dateFormat, formatLabel, titleLabel;
             let filterParams = [];
-            if (typeof range !== "string") return reject(new Error("Período inválido."));
+            if (typeof range !== "string") return reject(new HttpError(400, "Período inválido."));
             let allPeriods = [];
     
             if (competence === "anual") {
                 if (!/^\d{4}$/.test(range)) {
-                    return reject(new Error("Ano inválido. Use o formato 'YYYY'."));
+                    return reject(new HttpError(400, "Ano inválido. Use o formato 'YYYY'."));
                 }
     
                 dateFilter = "YEAR(a.date) = ?";
@@ -115,7 +115,7 @@ let reportsService = {
             } else if (competence === "semanal") {
                 let match = range.match(/^(\d{4})-W(\d{2})$/);
                 if (!match) {
-                    return reject(new Error("Semana inválida. Use o formato 'YYYY-Www'."));
+                    return reject(new HttpError(400, "Semana inválida. Use o formato 'YYYY-Www'."));
                 }
     
                 let [_, year, week] = match;
@@ -145,14 +145,14 @@ let reportsService = {
                     allPeriods.push(formatLabel(currentDate));
                 }
             } else {
-                return reject(new Error("Tipo inválido. Use 'anual' ou 'semanal'."));
+                return reject(new HttpError(400, "Tipo inválido. Use 'anual' ou 'semanal'."));
             }
     
             const query = `
                 SELECT 
                     DATE_FORMAT(a.date, '${dateFormat}') AS periodo, 
-                    SUM(s.value * asv.quantity) AS total_receita,
-                    SUM(s.cost * asv.quantity) AS total_despesa
+                    SUM(COALESCE(asv.unit_price, s.value) * asv.quantity) AS total_receita,
+                    SUM(COALESCE(asv.unit_cost, s.cost) * asv.quantity) AS total_despesa
                 FROM appointment_status_view a
                 JOIN appointment_services asv ON a.id = asv.appointment_id
                 JOIN services s ON asv.service_id = s.id

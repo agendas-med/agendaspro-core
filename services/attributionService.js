@@ -97,7 +97,7 @@ async function instagramConversion(companyId, { from, to, utm_campaign: campaign
 
   // Agendamentos atribuídos: data da reserva (created_at da reserva pública) no período.
   const bookingRows = await q(`SELECT a.id, COALESCE(ba.utm_campaign, '') AS utm_campaign, DATE(pb.created_at) AS booked_date,
-       (SELECT COALESCE(SUM(s.value * aps.quantity), 0) FROM appointment_services aps JOIN services s ON s.id = aps.service_id WHERE aps.appointment_id = a.id) AS estimated,
+       (SELECT COALESCE(SUM(COALESCE(aps.unit_price, s.value) * aps.quantity), 0) FROM appointment_services aps JOIN services s ON s.id = aps.service_id WHERE aps.appointment_id = a.id) AS estimated,
        (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.sale_id = pb.sale_id AND p.refunded_at IS NULL) AS paid
      FROM public_bookings pb
      JOIN appointments a ON a.id = pb.appointment_id AND a.company_id = pb.company_id

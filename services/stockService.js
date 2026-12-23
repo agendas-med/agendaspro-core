@@ -7,6 +7,9 @@ function parseQuantity(quantity) {
     return value;
 }
 
+// Até esta quantidade o produto aparece como "Baixo" na lista de estoque.
+const LOW_STOCK = 5;
+
 let stockService = {
     returnStock: function (company_id) {
         return functions.executeSql(
@@ -14,7 +17,7 @@ let stockService = {
                 SELECT
                     p.id,
                     p.name AS produto,
-                    CASE WHEN p.current_stock = 0 THEN "Vazio" ELSE "Normal" END AS status,
+                    CASE WHEN p.current_stock <= 0 THEN "Vazio" WHEN p.current_stock <= ? THEN "Baixo" ELSE "Normal" END AS status,
                     CONCAT(p.current_stock, " ", um.abbreviation) AS quantidade
                 FROM
                     products p
@@ -22,7 +25,7 @@ let stockService = {
                     units_of_measurement um ON um.id = p.unit_of_measure
                 WHERE
                     p.company_id = ?
-            `, [company_id]
+            `, [LOW_STOCK, company_id]
         );
     },
     // Movimenta estoque apenas de produto da empresa; saída não deixa saldo negativo.
