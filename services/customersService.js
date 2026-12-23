@@ -38,6 +38,7 @@ const customersService = {
         if (!customer) throw new HttpError(404, "Cliente não encontrado");
         return customer;
     },
+    // Cliente anonimizado (LGPD) some das listas e buscas; as vendas dele continuam nos relatórios.
     // Último = atendimento mais recente que aconteceu; próximo = o mais perto a partir de agora.
     getAllByCompany: async function (company_id) {
         const customers = await functions.executeSql(
@@ -47,7 +48,7 @@ const customersService = {
                     (SELECT DATE_FORMAT(MIN(a.date), '%Y-%m-%d %H:%i:%s') FROM appointments a
                       WHERE a.customer_id = c.id AND a.canceled = 0 AND a.checkin IS NULL AND a.date >= NOW()) AS next_appointment
                FROM customers c
-              WHERE c.company_id = ?`,
+              WHERE c.company_id = ? AND c.anonymized_at IS NULL`,
             [company_id], true
         );
         return customers.map((customer) => ({
@@ -61,7 +62,7 @@ const customersService = {
         const all = search_string === "***";
         const term = `%${escapeLike(search_string ?? "")}%`;
         const customers = await functions.executeSql(
-            `SELECT * FROM customers WHERE company_id = ?${all ? "" : " AND (name LIKE ? OR CAST(id AS CHAR) LIKE ?)"}`,
+            `SELECT * FROM customers WHERE company_id = ? AND anonymized_at IS NULL${all ? "" : " AND (name LIKE ? OR CAST(id AS CHAR) LIKE ?)"}`,
             all ? [company_id] : [company_id, term, term]
         );
         return customers.map(listItem);

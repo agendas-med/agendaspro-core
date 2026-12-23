@@ -122,10 +122,19 @@ test('Permissões: exclusão, 403, imagem, assistente, Instagram e responsável 
 
       const blocked = await call('DELETE', `/customers/${withHistory}`, { auth: A.token, company: A.companyId });
       assert.equal(blocked.status, 409, blocked.raw);
-      assert.equal(blocked.data.message, 'Cliente possui histórico financeiro: use a anonimização.');
+      assert.equal(blocked.data.message, 'Este cliente tem vendas registradas e não pode ser excluído. Remova os dados pessoais dele (anonimização).');
       assert.ok(await customerIdByName(A.companyId, 'Cliente Historico'), 'cliente com histórico não pode ser apagado');
       const [{ total }] = await sql('SELECT COUNT(*) AS total FROM payments WHERE customer_id = ?', [withHistory]);
       assert.equal(Number(total), 1, 'pagamentos preservados');
+
+      // Saída da LGPD: apaga os dados pessoais, some das listas e mantém a venda e o pagamento.
+      await memberA.as('POST', `/privacy/customers/${withHistory}/anonymize`, {}, 403);
+      await A.as('POST', `/privacy/customers/${withHistory}/anonymize`, {}, 200);
+      const listed = JSON.stringify([(await A.as('GET', '/customers')), (await A.as('POST', '/customers/find', { search_string: '***' }))]);
+      assert.doesNotMatch(listed, /Cliente Historico|11922220000|anonimizado/i);
+      const [kept] = await sql('SELECT c.tel, (SELECT COUNT(*) FROM payments p WHERE p.customer_id = c.id) AS payments FROM customers c WHERE c.id = ?', [withHistory]);
+      assert.equal(kept.tel, null);
+      assert.equal(Number(kept.payments), 1);
 
       await A.as('POST', '/customers', { name: 'Cliente Sem Historico', tel: '11933330000', image: '', email: '' }, 200);
       const clean = await customerIdByName(A.companyId, 'Cliente Sem Historico');

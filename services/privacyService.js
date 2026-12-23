@@ -68,7 +68,7 @@ async function deleteCustomer(company_id, customer_id) {
             `SELECT (SELECT COUNT(*) FROM sales WHERE customer_id = ? AND company_id = ?) + (SELECT COUNT(*) FROM payments WHERE customer_id = ? AND company_id = ?) AS total`,
             [customer_id, company_id, customer_id, company_id]
         );
-        if (Number(total) > 0) throw new HttpError(409, 'Cliente possui histórico financeiro: use a anonimização.');
+        if (Number(total) > 0) throw new HttpError(409, 'Este cliente tem vendas registradas e não pode ser excluído. Remova os dados pessoais dele (anonimização).');
         appointmentIds = (await query('SELECT id FROM appointments WHERE customer_id = ? AND company_id = ?', [customer_id, company_id])).map(r => r.id);
         const subject = await subjectOf(company_id, customer_id, query);
         // appointment_services não tem ON DELETE CASCADE: sem isso, cliente com agendamento dava 500.
