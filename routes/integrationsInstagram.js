@@ -58,9 +58,20 @@ router.get('/insights', member, requireFeature('instagram'), validateQuery(Joi.o
   return instagram.insights(req.companyId, { ent, refresh: await allowRefresh(req, req.validQuery.refresh), days: req.validQuery.days });
 }));
 
+// Receita (valores) só para admin: membro (o painel exibe o funil a todos) recebe as contagens sem os campos de valor.
+const omitRevenue = (conversion) => ({
+  ...conversion,
+  totals: Object.fromEntries(Object.entries(conversion.totals).filter(([k]) => !k.startsWith('revenue_'))),
+  by_campaign: conversion.by_campaign.map(({ revenue_estimated_cents: _omit, ...rest }) => rest),
+});
+
 router.get('/conversion', member, requireFeature('instagram'), validateQuery(Joi.object({
   from: Joi.date().iso(), to: Joi.date().iso(), utm_campaign: Joi.string().max(80),
-})), handle(req => attribution.instagramConversion(req.companyId, req.validQuery)));
+})), handle(async req => {
+  const conversion = await attribution.instagramConversion(req.companyId, req.validQuery);
+  const isAdmin = await companiesService.checkCompanyPermission(req.usuario.id, req.companyId).then(() => true, () => false);
+  return isAdmin ? conversion : omitRevenue(conversion);
+}));
 
 // Link UTM para a página pública. Bio (utm_content vazio) liberado a todos; por post/campanha é Premium.
 router.post('/utm-link', member, validateBody(Joi.object({

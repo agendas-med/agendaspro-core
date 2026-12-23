@@ -218,6 +218,9 @@ test('F1: isolamento, auth, jobs, webhooks e LGPD no MariaDB isolado', { skip: !
       await expect(401, 'POST', '/users/refresh', { body: { refresh_token: login.refreshToken } });
       const [stored] = await sql('SELECT COUNT(*) AS total FROM refresh_tokens WHERE token_hash = ?', [sha256(login.refreshToken)]);
       assert.equal(stored.total, 1, 'só o hash é persistido');
+      // O reuso encerrou a sessão inteira de A, inclusive o access token: entra de novo.
+      await expect(401, 'GET', '/customers', { auth: A.token, company: A.companyId });
+      A.token = (await expect(200, 'POST', '/users/login', { body: { email: A.email, password: A.password } })).returnObj.jwtToken;
     });
 
     await t.test('check_jwt não re-assina token expirado', async () => {
@@ -346,29 +349,8 @@ test('F1: isolamento, auth, jobs, webhooks e LGPD no MariaDB isolado', { skip: !
       assert.equal((await hook({ id: 'evt_other', event: 'PAYMENT_OVERDUE', payment: { id: 'pay_o', externalReference: 'OUTRO_1' } })).data.ignored, true);
     });
 
-    await t.test('bot legado: relay descontinuado (410); regras do serviço antigo seguem isoladas', async () => {
-      const auth = process.env.WHATSAPP_INBOUND_TOKEN;
-      await expect(410, 'POST', '/webhook/whatsapp', { auth, body: { phone: '5511988887777', message: 'oi' } });
-      process.env.WHATSAPP_LEGACY_RELAY = 'true';
-      await expect(401, 'POST', '/webhook/whatsapp', { body: { phone: '11988887777', message: 'oi' }, auth: process.env.WHATSAPP_OUTBOUND_TOKEN });
-      const media = await expect(200, 'POST', '/webhook/whatsapp', { auth, body: { phone: '5511988887777', message: { audio: true } } });
-      assert.match(media.returnObj.reply, /texto/);
-      delete process.env.WHATSAPP_LEGACY_RELAY;
-      const bot = require('../services/openaiService');
-      assert.ok(bot.phoneCandidates('5511988887777').includes('11988887777'));
-      const own = await bot.getCustomerAppointments('5511988887777', '39053344705');
-      assert.ok(own.length >= 1 && own.every(row => row.company_id === A.companyId));
-      assert.equal((await bot.getCustomerAppointments('5521977776666', '')).length, 0, 'outro telefone não vê');
-      assert.equal((await bot.getCustomerAppointments('5511988887777', '11144477735')).length, 0, 'CPF divergente');
-      const [future] = await sql("SELECT id FROM appointments WHERE company_id = ? AND date > NOW() AND canceled = 0 ORDER BY date DESC LIMIT 1", [A.companyId]);
-      assert.equal(await bot.processReschedule({ appointment_id: future.id, new_date: '2027-03-12 10:00:00', company_id: A.companyId, phone: '5521977776666' }), 'Agendamento não encontrado.');
-      assert.equal(await bot.processReschedule({ appointment_id: future.id, new_date: '2027-03-12 10:00:00', company_id: B.companyId, phone: '5511988887777' }), 'Agendamento não encontrado.');
-      const id = await bot.getOrCreateCustomer('5511988887777', 'Outro Nome', 'invalida', '', '', A.companyId);
-      assert.equal(id, customerA.id, 'reaproveita cliente pelo telefone');
-      const created = await bot.getOrCreateCustomer('5531966665555', 'Novo Bot', null, '000', '', A.companyId);
-      const [row] = await sql('SELECT tel, cpf, birthday, company_id FROM customers WHERE id = ?', [created]);
-      assert.deepEqual([row.cpf, row.birthday, row.company_id], [null, null, A.companyId]);
-      assert.ok(String(row.tel).includes('966665555'));
+    await t.test('relay antigo do WhatsApp responde 410', async () => {
+      await expect(410, 'POST', '/webhook/whatsapp', { body: { phone: '5511988887777', message: 'oi' } });
     });
 
     await t.test('LGPD: export, consentimento, anonimização e exclusão', async () => {

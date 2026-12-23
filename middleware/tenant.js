@@ -7,8 +7,11 @@ const companiesService = require('../services/companiesService');
 const requireAdmin = (req, res, next) => {
   companiesService.checkCompanyPermission(req.usuario.id, req.companyId)
     .then(() => next())
-    .catch(error => sendError(req, res, error, 401));
+    .catch(error => sendError(req, res, error, 403));
 };
+
+// Para respostas que o membro também lê, mas com menos campos. Sem permissão não é erro: só responde false.
+const isAdmin = req => companiesService.checkCompanyPermission(req.usuario.id, req.companyId).then(() => true, () => false);
 
 const member = [login, validate.validateCompanyAccess];
 const admin = [login, validate.validateCompanyAccess, requireAdmin];
@@ -56,4 +59,4 @@ const validateQuery = schema => (req, res, next) => {
   next();
 };
 
-module.exports = { member, admin, requireAdmin, handle, respondError, validateQuery, validateBody: validate.validateRequest };
+module.exports = { member, admin, requireAdmin, isAdmin, handle, respondError, validateQuery, validateBody: validate.validateRequest };

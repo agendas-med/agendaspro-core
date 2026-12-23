@@ -10,7 +10,6 @@ const { encrypt, decrypt, isEncrypted, safeEqual, sha256, randomToken } = requir
 const functions = require('../../utils/functions');
 const { sendError, errorHandler, HttpError, GENERIC_MESSAGE } = require('../../middleware/errorHandler');
 const requireToken = require('../../middleware/requireToken');
-const webhookAuth = require('../../middleware/webhookAuth');
 const rateLimit = require('../../middleware/rateLimit');
 const validate = require('../../middleware/validate');
 
@@ -73,18 +72,6 @@ test('requireToken: só header, tempo constante, desabilita sem env', quiet(asyn
   assert.equal((await run(mw, fakeReq({ query: { token: process.env.TEST_ADMIN_TOKEN } }))).nextCalled, false, 'query string não vale');
   assert.equal((await run(mw, fakeReq({ headers: { authorization: `Bearer ${process.env.TEST_ADMIN_TOKEN}` } }))).nextCalled, true);
   assert.equal((await run(mw, fakeReq({ headers: { 'x-admin-token': process.env.TEST_ADMIN_TOKEN } }))).nextCalled, true);
-}));
-
-test('webhookAuth: token separado de entrada, só header', quiet(async () => {
-  delete process.env.WEBHOOK_SECRET_TOKEN;
-  delete process.env.WHATSAPP_INBOUND_TOKEN;
-  assert.equal((await run(webhookAuth, fakeReq())).res.statusCode, 503);
-  process.env.WHATSAPP_INBOUND_TOKEN = 'inbound-de-teste-com-32-caracteres-xx';
-  process.env.WHATSAPP_OUTBOUND_TOKEN = 'outbound-de-teste-com-32-caracteres-x';
-  assert.equal((await run(webhookAuth, fakeReq({ query: { token: process.env.WHATSAPP_INBOUND_TOKEN } }))).res.statusCode, 401);
-  assert.equal((await run(webhookAuth, fakeReq({ headers: { authorization: `Bearer ${process.env.WHATSAPP_OUTBOUND_TOKEN}` } }))).res.statusCode, 401, 'token de saída não autentica entrada');
-  assert.equal((await run(webhookAuth, fakeReq({ headers: { authorization: `Bearer ${process.env.WHATSAPP_INBOUND_TOKEN}` } }))).nextCalled, true);
-  assert.equal((await run(webhookAuth, fakeReq({ headers: { apikey: process.env.WHATSAPP_INBOUND_TOKEN } }))).nextCalled, true);
 }));
 
 test('errorHandler: erro interno vira mensagem genérica com correlation id, sem SQL', quiet(() => {

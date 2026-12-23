@@ -19,7 +19,7 @@ const ok = (res, message, data, method) => res.status(200).send(functions.create
 
 // Empresa do header validada (inteiro + vínculo) e usuário com cargo administrador nela.
 const requireAdmin = (req, res, next) => {
-    _companiesService.checkCompanyPermission(req.usuario.id, req.companyId).then(() => next()).catch(fail(req, res, 401));
+    _companiesService.checkCompanyPermission(req.usuario.id, req.companyId).then(() => next()).catch(fail(req, res, 403));
 };
 const member = [login, validate.validateCompanyAccess];
 const admin = [login, validate.validateCompanyAccess, requireAdmin];
@@ -45,10 +45,10 @@ router.post("/create_company", login, rateLimit({ key: 'create-company', windowS
 router.patch("/:company_id", login, validate.validateRequest(validate.schemas.companies.editCompany), (req, res) => {
     _companiesService.checkCompanyPermission(req.usuario.id, req.params.company_id).then(() => {
         const companyId = Number(req.params.company_id);
-        _companiesService.editCompany(req.usuario.id, companyId, req.body.name, req.body.address, req.body.city, req.body.state, req.body.business_type, req.body.zip_code, req.body.configurations)
+        _companiesService.editCompany(companyId, req.body)
             .then(() => ok(res, "Empresa alterada com sucesso", null, "PATCH"))
             .catch(fail(req, res));
-    }).catch(fail(req, res, 401));
+    }).catch(fail(req, res, 403));
 });
 
 router.get("/business_types", (req, res) => {
@@ -137,7 +137,6 @@ router.delete("/remove_user/:user_id", ...admin, (req, res) => {
 
 router.post("/services", ...admin, validate.validateRequest(validate.schemas.services.create), (req, res) => {
     _companiesService.createService(req.companyId, req.body.name, req.body.value, req.body.cost, req.body.observations, req.body.duration, req.body.requires_location, req.body.accepts_quantity, req.body.measurement_unit_id).then(() => {
-        _companiesService.returnCompany(req.companyId, req.usuario.id, true).catch(() => {});
         ok(res, "Serviço criado com sucesso", null, "POST");
     }).catch(fail(req, res));
 });
@@ -168,7 +167,6 @@ router.get("/preferences", ...admin, (req, res) => {
 
 router.post("/preferences", ...admin, (req, res) => {
     _companiesService.setPreferences(req.companyId, req.body.preferences).then(() => {
-        _companiesService.returnCompany(req.companyId, req.usuario.id, true).catch(() => {});
         ok(res, "Preferências atualizadas com sucesso", null, "POST");
     }).catch(fail(req, res));
 });

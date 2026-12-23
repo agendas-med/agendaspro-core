@@ -184,6 +184,7 @@ const READ = {
   },
   financial_summary: {
     description: 'Resumo financeiro (faturamento previsto, recebido, em aberto e atrasado) do período.',
+    admin: true, // dado financeiro: só admin (runRead e a lista oferecida ao modelo respeitam a marca)
     schema: Joi.object({ ...periodSchema }),
     async run(ctx, args) {
       const range = periodRange({ period: 'month', ...args });
@@ -487,8 +488,9 @@ function validateArgs(tool, args) {
   return value;
 }
 // Resumo curto das ferramentas para o classificador (nome, tipo, descrição, campos aceitos).
-function summary() {
-  return NAMES.map(name => {
+// isAdmin=false oculta as leituras restritas (admin) da lista oferecida ao modelo.
+function summary({ isAdmin = true } = {}) {
+  return NAMES.filter(name => isAdmin || !(ALL[name].admin && ALL[name].kind === 'read')).map(name => {
     const t = ALL[name];
     const keys = Object.keys(t.schema.describe().keys || {});
     return `- ${name} [${t.kind}${t.admin ? ', admin' : ''}]: ${t.description} Campos: ${keys.join(', ') || 'nenhum'}.`;

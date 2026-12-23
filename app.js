@@ -1,5 +1,6 @@
 require('./config/env');
 
+const path = require('node:path');
 const express = require('express');
 const app = express();
 const morgan = require('morgan');
@@ -41,6 +42,29 @@ app.use(require('./utils/shutdown').connectionCloseWhileShuttingDown);
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 
+// CORS por allowlist (CORS_ORIGINS, separado por vírgula; URL_SITE como fallback).
+const allowedOrigins = (process.env.CORS_ORIGINS || process.env.URL_SITE || '')
+    .split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
+const panelCors = cors({
+    origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (allowedOrigins.includes(origin)) return callback(null, true);
+        if (!allowedOrigins.length && process.env.NODE_ENV !== 'production') return callback(null, true);
+        return callback(null, false);
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    allowedHeaders: ['Origin', 'X-Requested-With', 'Content-Type', 'Accept', 'Authorization', 'Selected-company'],
+    // O front (outra origem) lê Retry-After dos 429 (login, convite, assistente).
+    exposedHeaders: ['Retry-After'],
+    maxAge: 600,
+});
+
+// CORS antes do limite: sem os cabeçalhos, o navegador esconde o 429 do front. A consulta prévia
+// (OPTIONS) termina aqui e não gasta a cota. A API pública (/public) tem a própria lista de origens.
+const publicRoute = require('./routes/public');
+app.use('/public', publicRoute.cors);
+app.use((req, res, next) => (/^\/public(\/|$)/i.test(req.path) ? next() : panelCors(req, res, next)));
+
 // Limite global por IP em memória (GLOBAL_RATE_LIMIT_PER_MIN, padrão 300; desligado em teste).
 app.use(require('./middleware/globalRateLimit').createGlobalRateLimit());
 
@@ -55,30 +79,13 @@ app.get('/public/uploads/:file', (req, res, next) => {
     if (!/^[\w.-]{1,200}$/.test(req.params.file) || req.params.file.startsWith('.')) return next();
     return res.redirect(301, `/static/uploads/${encodeURIComponent(req.params.file)}`);
 });
-app.use('/public', require('./routes/public'));
+app.use('/public', publicRoute);
 
 // F4: webhook da WhatsApp Cloud API (Meta). Corpo bruto para validar X-Hub-Signature-256.
 app.use('/webhook/meta', require('./routes/whatsappWebhook'));
 // F6: callbacks da Meta do app do Instagram (signed_request) e push do Google Agenda (headers X-Goog-*).
 app.use('/webhook/instagram', require('./routes/instagramMeta'));
 app.use('/webhook/google-calendar', require('./routes/googleCalendarWebhook'));
-
-// CORS por allowlist (CORS_ORIGINS, separado por vírgula; URL_SITE como fallback).
-const allowedOrigins = (process.env.CORS_ORIGINS || process.env.URL_SITE || '')
-    .split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
-app.use(cors({
-    origin: (origin, callback) => {
-        if (!origin) return callback(null, true);
-        if (allowedOrigins.includes(origin)) return callback(null, true);
-        if (!allowedOrigins.length && process.env.NODE_ENV !== 'production') return callback(null, true);
-        return callback(null, false);
-    },
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Origin', 'X-Requested-With', 'Content-Type', 'Accept', 'Authorization', 'Selected-company'],
-    // O front (outra origem) lê Retry-After dos 429 (login, convite, assistente).
-    exposedHeaders: ['Retry-After'],
-    maxAge: 600,
-}));
 
 // Limite de corpo: 1 MB em geral; cadastro de clientes aceita imagem base64 (até 6 MB).
 const bodyLimit = process.env.BODY_LIMIT || '1mb';
@@ -116,7 +123,7 @@ app.use("/integrations/google-calendar", require('./routes/integrationsGoogleCal
 app.get('/health/deep', require('./middleware/requireToken')('ADMIN_TOKEN'), internalRoute.deepHealth);
 
 // Arquivos estáticos em /static. O prefixo /public é da API pública (F3).
-app.use('/static', express.static('static', { dotfiles: 'deny', index: false }));
+app.use('/static', express.static(path.join(__dirname, 'static'), { dotfiles: 'deny', index: false }));
 
 app.use((req, res, next) => {
     const erro = new Error("Não encontrado");

@@ -1,6 +1,6 @@
 const express = require('express');
 const Joi = require('joi');
-const { member, handle, validateBody } = require('../middleware/tenant');
+const { member, isAdmin, handle, validateBody } = require('../middleware/tenant');
 const { requireFeature } = require('../services/plansService');
 const { hit } = require('../middleware/rateLimit');
 const companiesService = require('../services/companiesService');
@@ -20,7 +20,16 @@ const premium = requireFeature(gcal.FEATURE);
 const id = Joi.number().integer().positive();
 const calendarId = Joi.string().trim().max(190);
 
-router.get('/status', member, handle(req => gcal.status(req.companyId)));
+// O membro vê se está conectado e o que está vinculado; e-mail da conta e ids dos calendários (que costumam
+// ser e-mails pessoais) só aparecem para administradores.
+const hideIds = links => links.map(link => ({
+  ...link, calendar_id: null, calendar_summary: String(link.calendar_summary || '').includes('@') ? null : link.calendar_summary,
+}));
+router.get('/status', member, handle(async req => {
+  const [status, allowed] = await Promise.all([gcal.status(req.companyId), isAdmin(req)]);
+  if (allowed) return status;
+  return { ...status, account: status.account && { ...status.account, email: null }, links: hideIds(status.links) };
+}));
 
 router.post('/connect/start', adminOnly, premium, validateBody(Joi.object({ redirect_uri: Joi.string().uri().max(500) })),
   handle(req => gcal.startConnect({ companyId: req.companyId, userId: req.usuario.id, redirectUri: req.body.redirect_uri })));
@@ -33,7 +42,10 @@ router.post('/disconnect', adminOnly, validateBody(Joi.object({ remove_app_calen
 
 router.get('/calendars', adminOnly, premium, handle(req => gcal.calendars(req.companyId)));
 
-router.get('/links', member, handle(req => gcal.listLinks(req.companyId)));
+router.get('/links', member, handle(async req => {
+  const [links, allowed] = await Promise.all([gcal.listLinks(req.companyId), isAdmin(req)]);
+  return allowed ? links : hideIds(links);
+}));
 
 const linkSchema = Joi.object({
   role: Joi.string().valid('push', 'busy').required(),

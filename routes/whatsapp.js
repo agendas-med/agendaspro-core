@@ -54,7 +54,7 @@ router.post('/conversations/:id/assume', ...member, paramId, validateBody(assume
   }
   return inbox.assume(req.companyId, req.params.id, req.usuario.id, { force });
 }));
-router.post('/conversations/:id/release', ...member, paramId, handle(req => inbox.release(req.companyId, req.params.id)));
+router.post('/conversations/:id/release', ...member, paramId, handle(req => inbox.release(req.companyId, req.params.id, req.usuario.id)));
 router.post('/conversations/:id/messages', ...member, paramId, validateBody(sendSchema),
   handle(async req => ({ __status: 201, data: await inbox.send(req.companyId, req.params.id, req.usuario.id, req.body) })));
 router.get('/templates', ...member, handle(() => inbox.templates()));

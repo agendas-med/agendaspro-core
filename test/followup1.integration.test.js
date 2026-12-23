@@ -122,7 +122,7 @@ test('Follow-up 1: bloco D no MariaDB isolado', { skip: !process.env.MYSQL_ROOT_
       // Isolamento e papel: outra empresa não acha; membro comum não envia.
       await B.as('POST', `/professionals/${pro.id}/photo`, { image: dataUrl('image/png', PNG) }, 404);
       await B.as('DELETE', `/professionals/${pro.id}/photo`, undefined, 404);
-      await memberA.as('POST', `/professionals/${pro.id}/photo`, { image: dataUrl('image/png', PNG) }, 401);
+      await memberA.as('POST', `/professionals/${pro.id}/photo`, { image: dataUrl('image/png', PNG) }, 403);
 
       // Troca: o hash muda e a URL antiga deixa de servir.
       const other = Buffer.concat([PNG.subarray(0, 8), crypto.randomBytes(40)]);
@@ -143,7 +143,7 @@ test('Follow-up 1: bloco D no MariaDB isolado', { skip: !process.env.MYSQL_ROOT_
     await t.test('D2: vínculo profissional <-> usuário (members, me, 409, saída da empresa)', async () => {
       const outsider = await B.member('b-membro');
       assert.equal((await memberA.as('GET', '/professionals/me')).data, null);
-      await memberA.as('GET', '/professionals/members', undefined, 401);
+      await memberA.as('GET', '/professionals/members', undefined, 403);
 
       const linked = (await A.as('POST', '/professionals', { name: 'Bruno Vinculado', user_id: memberA.userId }, 201)).data;
       assert.equal(linked.user_id, memberA.userId);
@@ -183,7 +183,7 @@ test('Follow-up 1: bloco D no MariaDB isolado', { skip: !process.env.MYSQL_ROOT_
       const mail = require('../config/sendEmail');
       const original = mail.sendEmail;
       const links = [];
-      mail.sendEmail = async html => { links.push(String(html)); };
+      mail.sendEmail = async ({ text }) => { links.push(text); };
       try {
         const C = await tenant('c', '86288366757'); // Free: max_team_users = 2 (membros + convites pendentes)
         const [role] = await sql('SELECT id FROM config_company_roles WHERE company_id = ? ORDER BY id LIMIT 1', [C.companyId]);
@@ -219,31 +219,6 @@ test('Follow-up 1: bloco D no MariaDB isolado', { skip: !process.env.MYSQL_ROOT_
       } finally {
         mail.sendEmail = original;
       }
-    });
-
-    await t.test('D4: bot legado cria agendamento com profissional apto e livre (autoAssign)', async () => {
-      const appointments = require('../services/appointmentsService');
-      await A.as('POST', '/customers', { name: 'Cliente Bot', cpf: '39053344705', birthday: null, tel: '11988887777', image: '', email: '' });
-      const [customer] = await sql('SELECT id, name FROM customers WHERE company_id = ? ORDER BY id DESC LIMIT 1', [A.companyId]);
-      const svc = (await sql("INSERT INTO services (name, duration, value, cost, company_id, requires_location, accepts_quantity) VALUES ('Corte Bot', 30, 40, 10, ?, 0, 0)", [A.companyId])).insertId;
-      const orphan = (await sql("INSERT INTO services (name, duration, value, cost, company_id, requires_location, accepts_quantity) VALUES ('Sem Profissional', 30, 40, 10, ?, 0, 0)", [A.companyId])).insertId;
-      const p1 = (await A.as('POST', '/professionals', { name: 'Pro Um', service_ids: [svc] }, 201)).data;
-      const p2 = (await A.as('POST', '/professionals', { name: 'Pro Dois', service_ids: [svc] }, 201)).data;
-      const inactive = (await A.as('POST', '/professionals', { name: 'Pro Inativo', service_ids: [svc] }, 201)).data;
-      await A.as('DELETE', `/professionals/${inactive.id}`);
-
-      const book = (when, serviceId = svc, opts = { autoAssign: true }) => appointments.create(A.companyId, customer.id, customer.name, when, 30, '', [{ id: serviceId }], 'agendado', {}, opts);
-      const proOf = async id => (await sql('SELECT professional_id FROM appointments WHERE id = ?', [id]))[0].professional_id;
-
-      assert.equal(await proOf(await book('2030-01-07 10:00:00')), p1.id);
-      assert.equal(await proOf(await book('2030-01-07 10:00:00')), p2.id, 'primeiro ocupado: vai para o segundo');
-      await assert.rejects(book('2030-01-07 10:15:00'), error => error.code === 'slot_taken');
-      assert.equal(await proOf(await book('2030-01-07 10:30:00')), p1.id, 'horário seguinte volta ao primeiro');
-
-      // Serviço que nenhum profissional atende: regra legada (sem profissional).
-      assert.equal(await proOf(await book('2030-01-08 09:00:00', orphan)), null);
-      // Sem autoAssign o comportamento antigo continua (painel e demais chamadas).
-      assert.equal(await proOf(await book('2030-01-09 09:00:00', svc, {})), null);
     });
 
     await t.test('D5: dinheiro em DECIMAL(12,2), devolvido como número', async () => {

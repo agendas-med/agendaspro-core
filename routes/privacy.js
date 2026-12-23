@@ -11,7 +11,7 @@ const privacyService = require('../services/privacyService');
 // LGPD por empresa: só administradores da empresa do header, e só clientes dela.
 const requireAdmin = (req, res, next) => {
     _companiesService.checkCompanyPermission(req.usuario.id, req.companyId).then(() => next())
-        .catch((error) => sendError(req, res, error, 401, { text: typeof error === 'string' }));
+        .catch((error) => sendError(req, res, error, 403, { text: typeof error === 'string' }));
 };
 const admin = [login, validate.validateCompanyAccess, requireAdmin];
 const customerId = (req) => (/^\d{1,10}$/.test(req.params.id) ? Number(req.params.id) : 0);

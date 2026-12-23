@@ -17,7 +17,8 @@ const router = express.Router();
 const publicOrigins = () => (process.env.PUBLIC_CORS_ORIGINS || process.env.URL_SITE || '')
   .split(',').map(o => o.trim().replace(/\/$/, '')).filter(Boolean);
 
-router.use(cors({
+// Montado em app.js antes do limite global: assim o 429 também chega legível ao navegador.
+router.cors = cors({
   origin: (origin, callback) => {
     if (!origin) return callback(null, true);
     const allowed = publicOrigins();
@@ -30,7 +31,7 @@ router.use(cors({
   exposedHeaders: ['Retry-After'],
   credentials: false,
   maxAge: 600,
-}));
+});
 
 router.use((req, res, next) => {
   res.set({

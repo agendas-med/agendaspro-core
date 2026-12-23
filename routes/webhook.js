@@ -1,42 +1,12 @@
 const express = require('express');
 const router = express.Router();
-const _openaiService = require('../services/openaiService');
 const functions = require('../utils/functions');
-const webhookAuth = require('../middleware/webhookAuth');
 const jobsService = require('../services/jobsService');
 const { sendError } = require('../middleware/errorHandler');
 
-const MEDIA_REPLY = "Por enquanto consigo ler apenas mensagens de texto. 🙂 Pode escrever o que você precisa?";
-
-// F4: relay legado (whatsapp-bot + whatsapp-web.js) descontinuado. O canal oficial é a
-// WhatsApp Cloud API em /webhook/meta. Só reativável explicitamente (WHATSAPP_LEGACY_RELAY=true)
-// durante a migração; por padrão responde 410 Gone.
-router.post("/whatsapp", (req, res, next) => {
-    if (process.env.WHATSAPP_LEGACY_RELAY === 'true') return next();
-    return res.status(410).send({ message: "Canal descontinuado. Use a WhatsApp Cloud API (/webhook/meta)." });
-}, webhookAuth, async (req, res) => {
-    jobsService.drainSoon();
-    try {
-        const { phone, message } = req.body || {};
-
-        if (typeof phone !== 'string' && typeof phone !== 'number') {
-            return res.status(400).send(functions.createResponse("Dados inválidos", null, "POST", 400));
-        }
-        const digits = String(phone).replace(/\D/g, "");
-        if (digits.length < 10 || digits.length > 15) {
-            return res.status(400).send(functions.createResponse("Dados inválidos", null, "POST", 400));
-        }
-        // Áudio, imagem, figurinha etc. chegam sem texto: resposta educada em vez de 400.
-        if (typeof message !== 'string' || !message.trim()) {
-            return res.status(200).send(functions.createResponse("Mensagem processada", { reply: MEDIA_REPLY }, "POST", 200));
-        }
-
-        const aiResponse = await _openaiService.processWhatsAppMessage(digits, message.slice(0, 2000));
-        return res.status(200).send(functions.createResponse("Mensagem processada", aiResponse, "POST", 200));
-    } catch (error) {
-        return sendError(req, res, error);
-    }
-});
+// Relay antigo (whatsapp-web.js) descontinuado: o canal oficial é a WhatsApp Cloud API em
+// /webhook/meta. A rota continua respondendo 410 para quem ainda chamar.
+router.post("/whatsapp", (req, res) => res.status(410).send({ message: "Canal descontinuado. Use a WhatsApp Cloud API (/webhook/meta)." }));
 
 // Eventos Asaas: dedupe por id externo em inbound_events (reentregas não reprocessam o que
 // já foi processado; falhas podem ser reentregues pelo Asaas e reprocessadas).

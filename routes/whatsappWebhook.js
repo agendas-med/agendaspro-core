@@ -26,7 +26,8 @@ router.post('/', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) =>
   let payload;
   try { payload = JSON.parse(raw.toString('utf8')); } catch { return res.status(400).send({ message: 'JSON inválido.' }); }
 
-  const { messages, statuses } = parseWebhook(payload);
+  let messages; let statuses;
+  try { ({ messages, statuses } = parseWebhook(payload)); } catch { return res.status(400).send({ message: 'Evento inválido.' }); }
   const keys = [];
   // Registra o evento (dedupe) e enfileira. Se enfileirar falhar, desfaz o registro para que a
   // reentrega da Meta (após o 500) não seja descartada como duplicada.

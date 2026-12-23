@@ -2,6 +2,7 @@ const functions = require('../../utils/functions');
 const plans = require('../plansService');
 const provider = require('./provider');
 const outbound = require('./outbound');
+const { canActOn } = require('./assignment');
 
 // Caixa de entrada do painel. Tudo filtrado pelo company_id da sessão:
 // conversas = só as que estão com a empresa agora; mensagens = só as gravadas com a empresa.
@@ -114,7 +115,14 @@ async function assume(companyId, conversationId, userId, { force = false } = {})
   return conv;
 }
 
-async function release(companyId, conversationId) {
+// Liberar conversa de outro atendente: só admin (mesmo 409 conversation_assigned do assume).
+async function release(companyId, conversationId, userId) {
+  const current = await getConversation(companyId, conversationId);
+  if (!(await canActOn(current, userId, companyId))) {
+    throw Object.assign(new Error('Conversa já assumida por outro atendente.'), {
+      status: 409, code: 'conversation_assigned', details: { assigned_user_id: current.assigned_user_id, assigned_user_name: current.assigned_user_name },
+    });
+  }
   const result = await functions.executeSql(`UPDATE whatsapp_conversations SET mode = 'bot', assigned_user_id = NULL, handoff_at = NULL, state = 'menu'
     WHERE id = ? AND company_id = ?`, [conversationId, companyId]);
   if (!result.affectedRows) throw busy();

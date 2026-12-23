@@ -1,7 +1,7 @@
 const express = require('express');
 const Joi = require('joi');
 const router = express.Router();
-const { member, admin, handle, validateBody, validateQuery } = require('../middleware/tenant');
+const { member, admin, isAdmin, handle, validateBody, validateQuery } = require('../middleware/tenant');
 const billing = require('../services/billingService');
 const plans = require('../services/plansService');
 
@@ -15,8 +15,11 @@ const commissionsQuery = Joi.object({ from: date, to: date });
 // Catálogo público aos membros (preço em centavos, comissão em bps, limites: null = ilimitado).
 router.get('/plans', ...member, handle(async () => (await plans.listPlans()).map(({ id, ...plan }) => plan)));
 
-// Plano efetivo (calculado na leitura) + assinatura + link da fatura em aberto.
-router.get('/subscription', ...member, handle(req => billing.getOverview(req.companyId)));
+// Plano efetivo (calculado na leitura) + assinatura + link da fatura em aberto (o link só para administradores).
+router.get('/subscription', ...member, handle(async req => {
+  const [overview, allowed] = await Promise.all([billing.getOverview(req.companyId), isAdmin(req)]);
+  return allowed ? overview : { ...overview, pending_invoice_url: null };
+}));
 
 // Assinar Premium / voltar ao Free. Retorna o mesmo formato de GET /billing/subscription.
 router.post('/subscription', ...admin, validateBody(subscribeSchema), handle(req => billing.changePlan(req.companyId, req.body)));

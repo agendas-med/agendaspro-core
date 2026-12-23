@@ -44,7 +44,7 @@ function sendError(req, res, error, status = 500, { text = false } = {}) {
     return text ? res.status(500).send(`${GENERIC_MESSAGE} (${correlationId(req)})`) : res.status(500).send(internalBody(req));
   }
   const message = typeof error === 'string' ? error : error.message;
-  const finalStatus = Number(error.status) >= 400 && Number(error.status) < 500 ? Number(error.status) : status;
+  const finalStatus = Number(error.status) >= 400 && Number(error.status) < 600 ? Number(error.status) : status;
   return text ? res.status(finalStatus).send(message) : res.status(finalStatus).send({ message });
 }
 

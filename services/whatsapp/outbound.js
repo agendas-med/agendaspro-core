@@ -1,6 +1,7 @@
 const functions = require('../../utils/functions');
 const plans = require('../plansService');
 const provider = require('./provider');
+const { canActOn } = require('./assignment');
 
 // Saída única de mensagens WhatsApp (Cloud API). Toda mensagem passa aqui:
 // - opt-out (plataforma inteira) bloqueia tudo, inclusive lembretes e confirmações;
@@ -156,6 +157,10 @@ async function agentSend({ companyId, conversationId, userId, text, template }) 
   if (!provider.cloudEnabled()) throw new OutboundError('whatsapp_not_configured', 'WhatsApp não configurado na plataforma.', 409);
   const [conversation] = await functions.executeSql('SELECT * FROM whatsapp_conversations WHERE id = ? AND company_id = ?', [conversationId, companyId]);
   if (!conversation) throw new OutboundError('conversation_not_found', 'Conversa não encontrada.', 404);
+  // Responsável diferente do usuário: só admin envia pelo painel (o robô não passa por aqui).
+  if (!(await canActOn(conversation, userId, companyId))) {
+    throw new OutboundError('conversation_assigned', 'Conversa já assumida por outro atendente.', 409, { assigned_user_id: conversation.assigned_user_id });
+  }
   const [contact] = await functions.executeSql('SELECT * FROM whatsapp_contacts WHERE id = ?', [conversation.contact_id]);
   if (contact.opted_out_at) throw new OutboundError('opted_out', 'O cliente pediu para não receber mensagens (PARAR).', 409);
   const account = await provider.accountById(conversation.account_id);

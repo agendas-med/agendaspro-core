@@ -112,7 +112,7 @@ router.post("/find", login, validate.validateCompanyAccess, validate.validateReq
 });
 
 router.post("/change-profile", login, validate.validateRequest(schemas.change_profile), (req, res) => {
-    _usersService.changeProfile(req.usuario.id, req.headers['selected-company'], req.body.address, req.body.city, req.body.state, req.body.tel, req.body.zip_code)
+    _usersService.changeProfile(req.usuario.id, req.body.address, req.body.city, req.body.state, req.body.tel, req.body.zip_code)
         .then((results) => ok(res, "Perfil atualizado com sucesso", results, "POST"))
         .catch(fail(req, res));
 });
