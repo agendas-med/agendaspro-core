@@ -143,6 +143,18 @@ async function run(steps, deps) {
   return { results, conv };
 }
 
+test('boas-vindas da empresa abrem o primeiro menu, e só o primeiro', async () => {
+  const asked = [];
+  const { deps } = fakeDeps({ welcome: async id => { asked.push(id); return 'Que bom ter você aqui!'; } });
+  const { results } = await run([{ text: 'Agendar clinica-a' }, { text: 'menu' }], deps);
+  assert.match(results[0].replies[0].body, /^Que bom ter você aqui!\n\n\*Clínica A\* — como posso ajudar\?$/);
+  assert.doesNotMatch(results[1].replies[0].body, /Que bom/);
+  assert.deepEqual(asked, [7]);
+
+  const { results: plain } = await run([{ text: 'Agendar clinica-a' }], fakeDeps({ welcome: async () => '' }).deps);
+  assert.match(plain[0].replies[0].body, /^Você está falando com \*Clínica A\*/, 'sem texto da empresa, a apresentação padrão');
+});
+
 test('máquina de estados: identifica a empresa e agenda por botões/listas', async () => {
   const { deps, calls } = fakeDeps();
   const { results, conv } = await run([

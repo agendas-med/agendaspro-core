@@ -240,7 +240,9 @@ async function step(conv, input, deps) {
   if (!conv.company_id || conv.state === 'start') {
     const found = await identify(input, deps);
     if (!found) return startPrompt();
-    return { companyId: found.id, ...menu({ slug: found.slug, companyName: found.name, seq: ctx.seq || 0 }, `Você está falando com *${found.name}*.`) };
+    // Mensagem de boas-vindas escrita pela empresa (Atendimento automático, no painel); sem ela, a apresentação padrão.
+    const welcome = deps.welcome ? await deps.welcome(found.id) : '';
+    return { companyId: found.id, ...menu({ slug: found.slug, companyName: found.name, seq: ctx.seq || 0 }, welcome || `Você está falando com *${found.name}*.`) };
   }
   if (HUMAN_WORDS.test(text) || replyId === 'm:human') return { handoff: true };
   if (MENU_WORDS.test(text) || replyId === 'm:menu') return menu(ctx);

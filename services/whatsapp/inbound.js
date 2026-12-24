@@ -81,6 +81,7 @@ function depsFor(conversation, contact) {
       const found = await booking.companyBySlug(slug);
       return found ? { id: found.company.id, slug: found.company.slug, name: found.company.name } : null;
     },
+    welcome: async id => (await settingsOf(id)).welcome_text || '',
     business: slug => booking.getBusiness(slug),
     availability: (slug, args) => booking.availability(slug, args),
     knownCustomerName: async () => {

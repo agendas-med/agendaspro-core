@@ -373,9 +373,11 @@ test('F4: WhatsApp Cloud API (webhook, bot, inbox, opt-out, janela, limites, iso
     await t.test('relay legado descontinuado e config da empresa', async () => {
       const legacy = await call('POST', '/webhook/whatsapp', { auth: process.env.WHATSAPP_INBOUND_TOKEN, body: { phone: waBook, message: 'oi' } });
       assert.equal(legacy.status, 410);
-      await B.as('PUT', '/whatsapp/config', { bot_enabled: false });
+      await B.as('PUT', '/whatsapp/config', { bot_enabled: false, welcome_text: 'Bem-vindo à empresa B!' });
       const waB = '5511988880006';
-      assert.equal((await say(waB, { text: `Agendar ${slugB}` })).length, 1, 'identificação ainda responde');
+      const first = await say(waB, { text: `Agendar ${slugB}` });
+      assert.equal(first.length, 1, 'identificação ainda responde');
+      assert.match(first[0].body.interactive.body.text, /^Bem-vindo à empresa B!/, 'boas-vindas da empresa no primeiro menu');
       assert.equal((await say(waB, { text: 'menu' })).length, 0, 'bot desligado pela empresa B');
       assert.equal((await A.as('GET', '/whatsapp/status')).data.settings.bot_enabled, true);
     });
