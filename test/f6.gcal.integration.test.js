@@ -305,8 +305,9 @@ test('F6: Google Agenda (OAuth+PKCE, push idempotente, bloqueios por syncToken, 
       putEvent(cal, { id: 'livre1', transparency: 'transparent', start: { dateTime: at(2, 15).toISOString() }, end: { dateTime: at(2, 16).toISOString() } });
       putEvent(cal, { id: 'recusado1', attendees: [{ self: true, responseStatus: 'declined' }], start: { dateTime: at(2, 17).toISOString() }, end: { dateTime: at(2, 18).toISOString() } });
       putEvent(cal, { id: 'eco1', extendedProperties: { private: { agendaspro: '1' } }, start: { dateTime: at(2, 19).toISOString() }, end: { dateTime: at(2, 20).toISOString() } });
-      const dayDate = wallClock(day(3), tz).slice(0, 10);
-      const nextDate = wallClock(day(4), tz).slice(0, 10);
+      // Mesma base (dia em UTC) dos demais eventos: com o dia de Brasília, das 21h à meia-noite este caía antes de ocupado1.
+      const dayDate = day(3).toISOString().slice(0, 10);
+      const nextDate = day(4).toISOString().slice(0, 10);
       putEvent(cal, { id: 'diainteiro1', start: { date: dayDate }, end: { date: nextDate } });
       putEvent(cal, { id: 'zero1', start: { dateTime: at(2, 21).toISOString() }, end: { dateTime: at(2, 21).toISOString() } });
 
