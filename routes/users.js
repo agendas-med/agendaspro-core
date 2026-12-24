@@ -120,6 +120,13 @@ router.post("/change-profile", login, validate.validateRequest(schemas.change_pr
         .catch(fail(req, res));
 });
 
+// Preferência de tema do usuário logado. Não exige empresa. returnObj: { theme }.
+router.put("/theme", login, validate.validateRequest(schemas.theme), (req, res) => {
+    _usersService.setTheme(req.usuario.id, req.body.theme)
+        .then((results) => ok(res, "Tema atualizado com sucesso", results, "PUT"))
+        .catch(fail(req, res));
+});
+
 // Resposta igual exista ou não a conta.
 router.post("/request-reset-password", rateLimit({ key: byEmail('reset'), windowSec: 900, max: 5 }), validate.validateRequest(schemas.requestResetPassword), (req, res) => {
     _usersService.requestResetPassword(req.body.email)

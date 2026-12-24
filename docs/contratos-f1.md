@@ -11,6 +11,7 @@ Mudanças visíveis para o front (`agendaspro-system`) e para integrações. Tud
 | `POST /users/refresh` | `{ refresh_token }` | `{ jwtToken, refreshToken }` (o refresh antigo deixa de valer) |
 | `POST /users/check_jwt` | `{ token: "Bearer <jwt>" }` ou `{ refresh_token }` | `{ newToken, refreshToken? }` |
 | `POST /users/logout` | `{ refresh_token? }` (exige `Authorization`) | `null`; sem `refresh_token` encerra todas as sessões |
+| `PUT /users/theme` | `{ theme: "light" \| "dark" \| "system" }` (exige `Authorization`, sem empresa) | `{ theme }`; grava só no usuário do token |
 
 - O access token dura `JWT_EXPIRES_IN` (padrão 8 h). O refresh token é **rotativo**, dura `REFRESH_TOKEN_TTL_DAYS` (30) e é de uso único. Se um refresh já usado for reapresentado, toda a família de sessões é revogada e o usuário precisa entrar de novo.
 - O `check_jwt` não re-assina tokens expirados. Sem refresh, renova um token ainda válido até 7 dias depois do login original. O front deve guardar o `refreshToken` e, em caso de 401, chamar `/users/refresh`.

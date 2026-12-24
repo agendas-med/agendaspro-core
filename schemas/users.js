@@ -57,6 +57,8 @@ Object.assign(schema, {
     requestResetPassword: Joi.object({ email: email() }),
     checkResetToken: Joi.object({ token: opaqueToken() }),
     resetPassword: Joi.object({ token: opaqueToken(), password: newPassword() }),
+    // Preferência de tema do painel. Corpo obrigatório; campo extra é rejeitado pelo Joi (padrão do objeto).
+    theme: Joi.object({ theme: Joi.string().valid('light', 'dark', 'system').required() }).required(),
 });
 
 module.exports = schema;

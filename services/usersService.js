@@ -144,7 +144,7 @@ let usersService = {
         // Só considera a empresa do header se o usuário for membro dela.
         const selected = companies.map(Number).includes(Number(company_id)) ? Number(company_id) : (companies[0] ?? null);
         const [user] = await functions.executeSql(
-            `SELECT u.id, u.name, u.email, u.url_photo, u.tel, u.zip_code, u.address, u.city, u.state,
+            `SELECT u.id, u.name, u.email, u.url_photo, u.tel, u.zip_code, u.address, u.city, u.state, u.theme,
                     (SELECT MAX(ccr.permission) FROM config_company_roles ccr
                        INNER JOIN config_users_roles cur ON cur.role_id = ccr.id
                       WHERE ccr.company_id = ? AND cur.user_id = u.id) AS permission
@@ -204,6 +204,11 @@ let usersService = {
             [address, city, state, tel, zip_code, user_id]
         );
         return { affectedRows: results.affectedRows };
+    },
+    // Só grava no próprio usuário (quem chama passa o id do token, nunca do corpo).
+    setTheme: async function (user_id, theme) {
+        await functions.executeSql(`UPDATE users SET theme = ? WHERE id = ?`, [theme, user_id]);
+        return { theme };
     },
     // Resposta idêntica exista ou não o email (sem enumeração de contas). Só o hash do token persiste.
     // O envio não segura a resposta: a demora (ou a falha) do e-mail também revelaria a conta.

@@ -1641,6 +1641,7 @@ CREATE TABLE `users` (
   `terms_accepted_at` datetime DEFAULT NULL,
   `terms_version` varchar(20) DEFAULT NULL,
   `terms_accept_ip` varchar(45) DEFAULT NULL,
+  `theme` varchar(10) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
